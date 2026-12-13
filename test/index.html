@@ -315,7 +315,7 @@ let onboard = new Map(), onboardLoc = null;   // items aboard the selected aircr
 let closet = new Map();      // item name -> units left in the closet (from the last closet count)
 let lastScanId = null, lastScanAction = null;
 let runReason = 'used';       // reason applied to each REMOVE scan
-const AC_NAME = { RR:'Romeo Romeo', FK:'Fox Kilo', LK:'Lima Kilo', NORTH:'North', SOUTH:'South', 'NORTH-STORE':'North Stock Room', 'SOUTH-STORE':'South Stock Room', 'NORTH-AIRWAY':'North Airway Bag', 'NORTH-ICU':'North ICU Bag', 'NORTH-HANDTEVY':'North Handtevy Bag', 'SOUTH-AIRWAY':'South Airway Bag', 'SOUTH-ICU':'South ICU Bag', 'SOUTH-HANDTEVY':'South Handtevy Bag' };
+const AC_NAME = { RR:'Romeo Romeo', FK:'Fox Kilo', LK:'Lima Kilo', NORTH:'North', SOUTH:'South', 'NORTH-STORE':'North Stock Room', 'SOUTH-STORE':'South Stock Room', 'NORTH-AIRWAY':'North Airway Bag', 'NORTH-ICU':'North ICU Bag', 'NORTH-HANDTEVY':'North Handtevy Bag', 'SOUTH-AIRWAY':'South Airway Bag', 'SOUTH-ICU':'South ICU Bag', 'SOUTH-HANDTEVY':'South Handtevy Bag', 'SOUTH-TRAUMA':'South Trauma Bag', 'SOUTH-DRAWER1':'South Drawer 1 (Upper)', 'SOUTH-DRAWER2':'South Drawer 2 (Middle)', 'SOUTH-DRAWER3':'South Drawer 3 (Lower)' };
 const REASONS = [['used','Used on patient'],['expired_swap','Expired'],['damaged','Damaged'],['returned','Returned'],['missing','Missing']];
 let scans = [];               // one entry per scan: { id, name }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -383,13 +383,13 @@ async function loadData() {
 }
 let loadErr = '';
 
-const SUBLOC_ICON = { STORE:'&#128451;', AIRWAY:'&#129786;', ICU:'&#128137;', HANDTEVY:'&#128118;' };
+const SUBLOC_ICON = { STORE:'&#128451;', AIRWAY:'&#129786;', ICU:'&#128137;', HANDTEVY:'&#128118;', TRAUMA:'&#129657;', DRAWER1:'&#128452;', DRAWER2:'&#128452;', DRAWER3:'&#128452;' };
 let baseView = null;   // which base's bags screen is open (NORTH / SOUTH), or null
 function renderAircraft() {
   const BASES = ['NORTH', 'SOUTH'], isSub = t => /^(NORTH|SOUTH)-/.test(t);
   const tails = aircraft.filter(t => BASES.indexOf(t) < 0 && !isSub(t));
   const baseLocs = [];
-  BASES.forEach(b => ['', '-AIRWAY', '-ICU', '-HANDTEVY', '-STORE'].forEach(x => { if (aircraft.indexOf(b + x) >= 0) baseLocs.push(b + x); }));
+  BASES.forEach(b => ['', '-AIRWAY', '-ICU', '-HANDTEVY', '-TRAUMA', '-DRAWER1', '-DRAWER2', '-DRAWER3', '-STORE'].forEach(x => { if (aircraft.indexOf(b + x) >= 0) baseLocs.push(b + x); }));
   const locs = tails.concat(mode === 'kit' ? baseLocs.filter(t => BASES.indexOf(t) >= 0) : baseLocs, mode === 'inv' || mode === 'kit' ? ['CLOSET'] : []);
   const cur = mode === 'kit' ? (kit ? kit.location : kitFrom) : selAircraft;
   const btn = t => {
