@@ -70,9 +70,11 @@
 
 <section id="vLogin" class="card hidden" style="max-width:420px;margin:30px auto">
   <h2>Sign in</h2>
-  <input type="email" id="em" placeholder="Email" autocomplete="username"><div style="height:8px"></div>
-  <input type="password" id="pw" placeholder="Password" autocomplete="current-password"><div style="height:10px"></div>
-  <button id="go">Sign in</button>
+  <form id="loginForm" action="#" method="post">
+  <input type="email" id="em" name="username" placeholder="Email" autocomplete="username" autocapitalize="none"><div style="height:8px"></div>
+  <input type="password" id="pw" name="password" placeholder="Password" autocomplete="current-password"><div style="height:10px"></div>
+  <button id="go" type="submit">Sign in</button>
+  </form>
   <div class="err" id="loginErr"></div>
   <p class="muted" style="font-size:13px"><a href="#" id="resetCfg">change connection</a></p>
 </section>
@@ -85,6 +87,11 @@
     <button id="refresh">Refresh</button>
   </div>
   <div class="err" id="dashErr"></div>
+
+  <div class="card" id="svcCard"><h2>Aircraft status</h2>
+    <div id="svcRow" style="display:flex;gap:10px;flex-wrap:wrap"></div>
+    <div class="err" id="svcErr"></div>
+    <p class="muted" style="font-size:13px">Tap an aircraft to switch it between in service and out of service. The scanner shows the tag next to each aircraft.</p></div>
 
   <div class="grid" id="acCards"></div>
 
@@ -144,8 +151,9 @@ let sb = null, LOG = [], ITEMS = [], STAFF = {}, COUNTS = [];
 
 function view(v) { ['Cfg','Login','Dash'].forEach(n => $('v' + n).classList.toggle('hidden', n !== v)); $('out').classList.toggle('hidden', v !== 'Dash'); }
 
+const LIVE_CFG = { url: 'https://rlsbxdksztwezncpbdgu.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJsc2J4ZGtzenR3ZXpuY3BiZGd1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNzEwNzEsImV4cCI6MjExMTY0NzA3MX0.FVJHLdXamSZV01opXBGfcQtxGdVOyzvJCSmPSd2KT-s' };   // public (anon) key, safe to ship
 async function start() {
-  const cfg = LS.get('cfg', null);
+  const cfg = LS.get('cfg', null) || LIVE_CFG;
   if (!cfg) { view('Cfg'); return; }
   sb = window.supabase.createClient(cleanUrl(cfg.url), String(cfg.key).trim(), { auth: { persistSession: true, storageKey: 'dash-auth' } });
   const { data } = await sb.auth.getSession();
@@ -158,13 +166,13 @@ $('cfgSave').onclick = () => {
   LS.set('cfg', { url, key }); start();
 };
 $('resetCfg').onclick = e => { e.preventDefault(); view('Cfg'); };
-$('go').onclick = async () => {
+$('loginForm').onsubmit = async ev => {
+  ev.preventDefault();
   $('loginErr').textContent = '';
   const { error } = await sb.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
   if (error) { $('loginErr').textContent = error.message; return; }
   $('pw').value = ''; start();
 };
-$('pw').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
 $('out').onclick = async () => { await sb.auth.signOut(); start(); };
 $('refresh').onclick = load;
 $('bagSel').onchange = renderBags; $('restockLoc').onchange = renderRestock; $('printRestock').onclick = () => window.print(); $('range').onchange = render; $('acSel').onchange = render;
@@ -182,6 +190,21 @@ async function fetchAll(table, cols, order) {
   return out;
 }
 
+const SVC_NAME = { RR:'Romeo Romeo (Trauma Star 1, South)', FK:'Fox Kilo (Trauma Star 2, North)', LK:'Lima Kilo (Trauma Star 3)' };
+function renderSvc(ac) {
+  const list = ac.filter(a => SVC_NAME[a.tail]);
+  $('svcRow').innerHTML = list.map(a => { const out = a.in_service === false; return '<button class="svcbtn" data-t="' + esc(a.tail) + '" data-out="' + (out ? 1 : 0) + '" style="flex:1;min-width:200px;padding:14px;font-size:18px;font-weight:800;color:#fff;background:' + (out ? '#c62828' : '#1e8e3e') + '">' + esc(SVC_NAME[a.tail]) + '<br><span style="font-size:14px">' + (out ? 'OUT OF SERVICE' : 'IN SERVICE') + ' (tap to change)</span></button>'; }).join('');
+}
+$('svcRow').onclick = async e => {
+  const b = e.target.closest && e.target.closest('button.svcbtn'); if (!b) return;
+  const t = b.dataset.t, goingOut = b.dataset.out !== '1';
+  if (!confirm((SVC_NAME[t] || t) + ': mark ' + (goingOut ? 'OUT OF SERVICE' : 'IN SERVICE') + '?')) return;
+  $('svcErr').textContent = '';
+  const { error } = await sb.rpc('set_aircraft_service', { p_tail: t, p_in_service: !goingOut });
+  if (error) { $('svcErr').textContent = error.message; return; }
+  load();
+};
+
 async function load() {
   $('dashErr').textContent = 'Loading...';
   try {
@@ -189,7 +212,7 @@ async function load() {
       fetchAll('checkout_log', 'id,scanned_at,call_number,aircraft,item_name,lot,expiration_date,expiry_status,mission_number,action', 'scanned_at'),
       fetchAll('items', 'name,sub_container,par_level,earliest_expiration'),
       fetchAll('staff', 'call_number,name'),
-      fetchAll('aircraft', 'tail')
+      fetchAll('aircraft', 'tail,in_service')
     ]);
     try { COUNTS = await fetchAll('inventory_counts', 'counted_at,session_id,location,item_name,qty,earliest_expiration,expired_count,soon_count', 'counted_at'); } catch (e) { COUNTS = []; }
     try { const cs = await sb.rpc('closet_stock'); CLOSETNOW = (!cs.error && cs.data) ? new Map(cs.data.map(r => [r.item_name, +r.on_hand])) : new Map(); } catch (e) { CLOSETNOW = new Map(); }
@@ -201,6 +224,7 @@ async function load() {
     const sel = $('acSel'), cur = sel.value;
     sel.innerHTML = '<option value="">All aircraft</option>' + ac.map(a => '<option>' + esc(a.tail) + '</option>').join('');
     sel.value = cur;
+    renderSvc(ac);
     $('dashErr').textContent = '';
     render(); renderBags(); renderExpiry(); renderRestock(); if ($('lotQ').value) lotSearch();
   } catch (e) { $('dashErr').textContent = 'Could not load: ' + (e.message || e) + '. If this says permission denied, run the dashboard SQL first.'; }

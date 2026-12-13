@@ -39,6 +39,9 @@
   .ac.base.store.on { border-color:#ffd54a; }
   .ac.base.north.on, .ac.base.south.on { border-color:#ffd54a; }
   .ac.pic { background:linear-gradient(rgba(20,32,43,.62),rgba(20,32,43,.62)), url(trauma-star.jpg) center/cover; color:#fff; min-height:110px; font-size:40px; letter-spacing:.05em; text-shadow:0 2px 6px rgba(0,0,0,.8); border:4px solid transparent; }
+  .svc { display:inline-block; vertical-align:middle; margin-left:16px; padding:6px 12px; border-radius:20px; font-size:18px; font-weight:800; letter-spacing:.04em; text-shadow:none; pointer-events:none; border:2px solid #fff; }
+  .svc.ok { background:#1e8e3e; color:#fff; }
+  .svc.oos { background:#c62828; color:#fff; }
   .ac.pic.on { background:linear-gradient(rgba(11,61,107,.12),rgba(11,61,107,.12)), url(trauma-star.jpg) center/cover; border-color:#ffd54a; }
   .ac.base { font-size:24px; letter-spacing:.04em; }
   .rsel { font-size:18px; padding:8px; border-radius:8px; margin-right:8px; }
@@ -208,6 +211,7 @@
 /* ---------- Settings ---------- */
 // Optional: paste the project URL and public key here so every device works without the setup screen.
 const CONFIG = { url: '', key: '' };
+const LIVE_CFG = { url: 'https://rlsbxdksztwezncpbdgu.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJsc2J4ZGtzenR3ZXpuY3BiZGd1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNzEwNzEsImV4cCI6MjExMTY0NzA3MX0.FVJHLdXamSZV01opXBGfcQtxGdVOyzvJCSmPSd2KT-s' };   // public (anon) key, safe to ship
 const IDLE_MS = 120000;          // auto sign-out after 2 minutes with no activity
 const EXPIRING_DAYS = 30;
 const MONTH_END = true;          // true: an item expires at the END of the month on its label (labels show month only).
@@ -365,7 +369,9 @@ async function loadData() {
     const a = await sb.from('items').select('name,sub_container,par_level,barcode,earliest_expiration,sheet_code').limit(2000);
     if (a.error) loadErr = 'items: ' + (a.error.message || a.error.code || 'error');
     else if (a.data) { items = a.data; LS.set('items', items); if (!a.data.length) loadErr = 'items: the database returned 0 rows (access policy?)'; }
-    const b = await sb.from('aircraft').select('tail').order('tail');
+    let b = await sb.from('aircraft').select('tail,in_service').order('tail');
+    if (b.error) b = await sb.from('aircraft').select('tail').order('tail');
+    if (!b.error && b.data) { svcOut = {}; b.data.forEach(r => { if (r.in_service === false) svcOut[r.tail] = 1; }); LS.set('svcOut', svcOut); }
     if (b.error) loadErr += (loadErr ? ' | ' : '') + 'aircraft: ' + (b.error.message || b.error.code || 'error');
     else if (b.data && b.data.length) { aircraft = b.data.map(r => r.tail); LS.set('aircraft', aircraft); }
     const cb = await sb.from('item_barcodes').select('code,item_name,manufacturer').eq('active', true).limit(5000);
@@ -382,6 +388,8 @@ async function loadData() {
   buildIndex(); renderAircraft(); status();
 }
 let loadErr = '';
+const TS_NAME = { RR:'Trauma Star 1 \u00b7 South', FK:'Trauma Star 2 \u00b7 North', LK:'Trauma Star 3' };
+let svcOut = LS.get('svcOut', {});   // aircraft that are out of service
 
 const SUBLOC_ICON = { STORE:'&#128451;', AIRWAY:'&#129786;', ICU:'&#128137;', HANDTEVY:'&#128118;', TRAUMA:'&#129657;', DRAWER1:'&#128452;', DRAWER2:'&#128452;', DRAWER3:'&#128452;' };
 let baseView = null;   // which base's bags screen is open (NORTH / SOUTH), or null
@@ -396,7 +404,8 @@ function renderAircraft() {
     const sub = isSub(t);
     const cls = sub ? ' base store' : (t !== 'CLOSET' && BASES.indexOf(t) < 0 ? ' pic' : ' base' + (t === 'NORTH' ? ' north' : t === 'SOUTH' ? ' south' : ''));
     const inner = BASES.indexOf(t) >= 0 ? '<img src="' + (t === 'SOUTH' ? 'south-icon.png?v=c' : 'north-icon.png?v=c') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + esc(t)
-      : sub ? '<span style="font-size:44px;vertical-align:middle;margin-right:10px;pointer-events:none">' + (SUBLOC_ICON[t.split('-')[1]] || '') + '</span>' + esc(AC_NAME[t] || t) : esc(t);
+      : sub ? '<span style="font-size:44px;vertical-align:middle;margin-right:10px;pointer-events:none">' + (SUBLOC_ICON[t.split('-')[1]] || '') + '</span>' + esc(AC_NAME[t] || t)
+      : (t === 'CLOSET' ? esc(t) : esc(t) + (TS_NAME[t] ? '<span style="font-size:20px;font-weight:700;margin-left:14px;pointer-events:none">' + TS_NAME[t] + '</span>' : '') + '<span class="svc ' + (svcOut[t] ? 'oos' : 'ok') + '">' + (svcOut[t] ? 'OUT OF SERVICE' : 'IN SERVICE') + '</span>');
     return '<button class="ac' + cls + (t === cur ? ' on' : '') + '" data-t="' + esc(t) + '" style="flex:none">' + inner + '</button>';
   };
   const entry = b => '<button class="ac base ' + b.toLowerCase() + (cur && (cur === b || cur.indexOf(b + '-') === 0) ? ' on' : '') + '" data-open="' + b + '" style="flex:1"><img src="' + (b === 'SOUTH' ? 'south-icon.png?v=c' : 'north-icon.png?v=c') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + b + '</button>';
@@ -1254,7 +1263,7 @@ function cleanUrl(u) {
 }
 
 function start() {
-  let cfg = (CONFIG.url && CONFIG.key) ? CONFIG : LS.get('cfg', null);
+  let cfg = (CONFIG.url && CONFIG.key) ? CONFIG : (LS.get('cfg', null) || LIVE_CFG);
   if (cfg) { cfg = { url: cleanUrl(cfg.url), key: String(cfg.key).trim() }; if (!CONFIG.url) LS.set('cfg', cfg); }
   buildIndex(); renderBasket(); status();
   if (!cfg) { show('Config'); return; }
