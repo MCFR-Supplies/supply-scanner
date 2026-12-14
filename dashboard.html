@@ -18,6 +18,7 @@
   header { background:var(--brand); color:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; }
   @media (prefers-color-scheme: dark) { header { color:#0b1218; } }
   .logo { height:54px; width:auto; border-radius:12px; }
+  .tslogo { height:84px; border-radius:10px; }
   header h1 { margin:0; font-size:22px; flex:1; text-align:center; }
   main { max-width:1100px; margin:0 auto; padding:16px; }
   button, select, input { font:inherit; }
@@ -38,11 +39,13 @@
   .bar .lbl { flex:0 0 42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .bar .trk { flex:1; background:var(--bg); border-radius:5px; height:16px; overflow:hidden; }
   .bar .fill { height:100%; border-radius:5px; background:var(--used); }
-  .bar .num { flex:0 0 34px; text-align:right; font-weight:700; }
+  .bar .num { flex:0 0 34px; text-align:center; font-weight:700; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
   th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); }
   th { color:var(--muted); font-weight:600; }
-  td.n, th.n { text-align:right; }
+  td.xred { background:#fbd0cf; color:#8a1c17; font-weight:700; }
+  @media (prefers-color-scheme: dark) { td.xred { background:#5a2321; color:#ffd9d6; } }
+  td.n, th.n { text-align:center; }
   .tag { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; font-weight:700; }
   .t-checkout { background:var(--bg); color:var(--on); } .t-used { background:var(--bg); color:var(--used); } .t-expired_swap { background:var(--badbg); color:var(--swap); } .t-damaged { background:var(--badbg); color:var(--warn); } .t-missing { background:var(--badbg); color:var(--swap); } .t-returned { background:var(--bg); color:var(--on); }
   .hidden { display:none !important; }
@@ -57,7 +60,7 @@
 </style>
 </head>
 <body>
-<header><img class="logo" src="fire-engine.png" alt="Fire engine"><img class="logo" src="fire-rescue.png" alt="Fire rescue"><h1>Trauma Star Supply Dashboard</h1><span id="who"></span><button class="ghost hidden" id="out">Sign out</button></header>
+<header><img class="logo" src="fire-engine.png" alt="Fire engine"><img class="logo" src="fire-rescue.png" alt="Fire rescue"><h1>Trauma Star Supply Dashboard</h1><img class="logo tslogo" src="trauma-star.jpg" alt="Trauma Star"><span id="who"></span><button class="ghost hidden" id="out">Sign out</button></header>
 <main>
 
 <section id="vCfg" class="card hidden">
@@ -212,9 +215,10 @@ async function fetchAll(table, cols, order) {
 }
 
 const SVC_NAME = { RR:'Romeo Romeo (Trauma Star 1)', FK:'Fox Kilo (Trauma Star 2)', LK:'Lima Kilo (Trauma Star 3)' };
+let SVCOUT = {};
 function renderSvc(ac) {
-  const list = ac.filter(a => SVC_NAME[a.tail]);
-  $('svcRow').innerHTML = list.map(a => { const out = a.in_service === false; return '<button class="svcbtn" data-t="' + esc(a.tail) + '" data-out="' + (out ? 1 : 0) + '" style="flex:1;min-width:200px;padding:14px;font-size:18px;font-weight:800;color:#fff;background:' + (out ? '#c62828' : '#1e8e3e') + '">' + esc(SVC_NAME[a.tail]) + '<br><span style="font-size:14px">' + (out ? 'OUT OF SERVICE' : 'IN SERVICE') + ' (tap to change)</span></button>'; }).join('');
+  const list = ac.filter(a => SVC_NAME[a.tail]); SVCOUT = {}; list.forEach(a => SVCOUT[a.tail] = a.in_service === false);
+  $('svcRow').innerHTML = list.map(a => { const out = a.in_service === false, bs = (BASEASG.find(b => b.aircraft === a.tail) || {}).base; return '<button class="svcbtn" data-t="' + esc(a.tail) + '" data-out="' + (out ? 1 : 0) + '" style="flex:1;min-width:200px;padding:14px;font-size:18px;font-weight:800;color:#fff;background:' + (out ? '#c62828' : '#1e8e3e') + '">' + esc(SVC_NAME[a.tail]) + '<br><span style="display:inline-block;margin:4px 0;background:#ffd54a;color:#14202b;padding:1px 10px;border-radius:6px;font-size:15px">' + (bs || 'No base') + '</span><br><span style="font-size:14px">' + (out ? 'OUT OF SERVICE' : 'IN SERVICE') + ' (tap to change)</span></button>'; }).join('');
 }
 async function setSvc(t, inSvc, isUndo) {
   const err = $('svcErr'); err.style.color = ''; err.textContent = 'Saving...';
@@ -222,7 +226,8 @@ async function setSvc(t, inSvc, isUndo) {
   if (error) { err.textContent = 'Could not save: ' + (error.message || 'error'); return; }
   await load();
   err.style.color = '#1e8e3e';
-  err.innerHTML = esc(SVC_NAME[t] || t) + ' is now ' + (inSvc ? 'IN SERVICE' : 'OUT OF SERVICE') + '.' + (isUndo ? '' : ' <a href="#" id="svcUndo" style="margin-left:8px">Undo</a>');
+  const held = (BASEASG.find(b => b.aircraft === t) || {}).base;
+  err.innerHTML = esc(SVC_NAME[t] || t) + ' is now ' + (inSvc ? 'IN SERVICE' : 'OUT OF SERVICE') + '.' + (!inSvc && held ? ' It is still assigned to the ' + held + ' base, so pick the aircraft now on that base in the base section below.' : '') + (isUndo ? '' : ' <a href="#" id="svcUndo" style="margin-left:8px">Undo</a>');
   const u = $('svcUndo'); if (u) u.onclick = ev => { ev.preventDefault(); setSvc(t, !inSvc, true); };
 }
 $('svcRow').onclick = e => {
@@ -239,6 +244,7 @@ function renderContSel(ac) {
   renderSearch();
   if (!$('graphCard').classList.contains('hidden')) renderGraphs();
 }
+function parFor(loc, name) { if (PARLOC.has(loc + '|' + name)) return PARLOC.get(loc + '|' + name); const it = ITEMS.find(i => i.name === name); return it && it.par_level != null && it.par_level !== '' && !/-STORE$/.test(loc) ? +it.par_level : null; }
 function contTable(title, loc, rawTitle) {
   const lc = latestCount(loc);
   const bat = BATCHES.filter(x => x.location === loc);
@@ -253,12 +259,12 @@ function contTable(title, loc, rawTitle) {
   const nExp = exps.filter(e => e.bad).length, nSoon = exps.length - nExp;
   const badge = !lc && !bat.length ? '<span class="muted"> &middot; no count yet</span>' : '<span style="margin-left:10px;font-size:14px;font-weight:700;color:' + (exps.length ? '#c62828' : '#1e8e3e') + '">' + (exps.length ? (nExp ? nExp + ' expired' : '') + (nExp && nSoon ? ', ' : '') + (nSoon ? nSoon + ' expiring soon' : '') : 'nothing expiring') + '</span>';
   let body = '';
-  if (exps.length) body += '<div class="scroll"><table><tr><th>Item</th><th>Lot</th><th>Qty</th><th>Expires</th><th>Status</th></tr>' + exps.map(e => '<tr><td>' + esc(e.item) + '</td><td>' + esc(e.lot) + '</td><td>' + e.qty + '</td><td>' + esc(e.date) + '</td><td><b style="color:' + (e.bad ? '#c62828' : '#b26a00') + '">' + esc(e.label) + '</b></td></tr>').join('') + '</table></div>';
+  if (exps.length) body += '<div class="scroll"><table><tr><th>Item</th><th>Lot</th><th class="n">Qty</th><th class="n">Par</th><th>Expires</th><th>Status</th></tr>' + exps.map(e => { const pr = parFor(loc, e.item); return '<tr><td' + (e.bad ? ' class="xred"' : '') + '>' + esc(e.item) + '</td><td>' + esc(e.lot) + '</td><td class="n">' + e.qty + '</td><td class="n">' + (pr == null ? '' : pr) + '</td><td>' + esc(e.date) + '</td><td><b style="color:' + (e.bad ? '#c62828' : '#b26a00') + '">' + esc(e.label) + '</b></td></tr>'; }).join('') + '</table></div>';
   else body += '<div class="muted">Nothing expired or expiring within 90 days.</div>';
   if (lc) {
     const rows = [...lc.map.values()].sort((a, b) => a.item_name.localeCompare(b.item_name));
-    body += '<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">All items in this location (' + rows.length + ')</summary><div class="muted" style="font-size:12px;margin:4px 0">Counted ' + esc(String(lc.at).slice(0, 16).replace('T', ' ')) + '</div><div class="scroll"><table><tr><th>Item</th><th>Qty</th><th>Earliest expiration</th></tr>' +
-      rows.map(r => '<tr><td>' + esc(r.item_name) + '</td><td>' + (r.qty || 0) + '</td><td>' + esc(r.earliest_expiration || '') + '</td></tr>').join('') + '</table></div></details>';
+    body += '<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">All items in this location (' + rows.length + ')</summary><div class="muted" style="font-size:12px;margin:4px 0">Counted ' + esc(String(lc.at).slice(0, 16).replace('T', ' ')) + '</div><div class="scroll"><table><tr><th>Item</th><th class="n">Qty</th><th class="n">Par</th><th>Earliest expiration</th></tr>' +
+      rows.map(r => { const pr = parFor(loc, r.item_name), q = r.qty || 0, low = pr != null && q < pr; const xp = (r.earliest_expiration && bstat(r.earliest_expiration)[0] === 'bad') || (r.expired_count || 0) > 0; return '<tr><td' + (xp ? ' class="xred"' : '') + '>' + esc(r.item_name) + '</td><td class="n"' + (low ? ' style="color:#c62828;font-weight:800"' : '') + '>' + q + '</td><td class="n">' + (pr == null ? '' : pr) + '</td><td>' + esc(r.earliest_expiration || '') + '</td></tr>'; }).join('') + '</table></div></details>';
   }
   return '<details class="contBox" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px"><summary style="cursor:pointer;font-weight:800;font-size:17px">' + (rawTitle ? title : esc(title)) + badge + '</summary><div style="margin-top:8px">' + body + '</div></details>';
 }
@@ -267,7 +273,7 @@ function contAircraft(t) {
   const asg = BASEASG.find(b => b.aircraft === t), base = asg ? asg.base : null;
   let h = '<div style="margin-top:18px;padding-top:6px;border-top:3px solid var(--line)"><div style="font-size:26px;font-weight:900">' + (base ? '<img src="' + base.toLowerCase() + '-medication.png" alt="" style="height:52px;vertical-align:middle;margin-right:8px"><span style="background:#ffd54a;color:#14202b;padding:2px 12px;border-radius:8px;margin-right:10px">' + base + '</span>' : '') + esc(SVC_NAME[t] || t) + '</div>';
   for (let n = 1; n <= 3; n++) h += contTable('&#128452; Drawer ' + n + ['', ' (upper)', ' (middle)', ' (lower)'][n], t + '-DRAWER' + n, true);
-  if (base) [['', 'Medication bag'], ['-AIRWAY', 'Airway bag'], ['-ICU', 'ICU bag'], ['-HANDTEVY', 'Handtevy bag'], ['-TRAUMA', 'Trauma bag'], ['-STRAPS', 'Balloon pump straps']].forEach(x => { if (x[0] !== '-TRAUMA' || COUNTS.some(c => c.location === base + x[0]) || BATCHES.some(c => c.location === base + x[0])) h += contTable('<img src="' + base.toLowerCase() + '-' + ({ '': 'medication', '-AIRWAY': 'airway', '-ICU': 'icu', '-HANDTEVY': 'handtevy', '-TRAUMA': 'trauma', '-STRAPS': 'straps' }[x[0]]) + '.png" alt="" style="height:48px;vertical-align:middle;margin-right:8px">' + x[1], base + x[0], true); });
+  if (base) [['', 'Medication bag'], ['-AIRWAY', 'Red bag'], ['-ICU', 'IFT bag'], ['-HANDTEVY', 'Pedi bag'], ['-TRAUMA', 'Trauma bag'], ['-STRAPS', 'Balloon pump straps']].forEach(x => { if (x[0] !== '-TRAUMA' || COUNTS.some(c => c.location === base + x[0]) || BATCHES.some(c => c.location === base + x[0])) h += contTable('<img src="' + base.toLowerCase() + '-' + ({ '': 'medication', '-AIRWAY': 'airway', '-ICU': 'icu', '-HANDTEVY': 'handtevy', '-TRAUMA': 'trauma', '-STRAPS': 'straps' }[x[0]]) + '.png" alt="" style="height:48px;vertical-align:middle;margin-right:8px">' + x[1], base + x[0], true); });
   else h += '<div class="muted" style="margin-top:8px">No base assigned, so no bags to show.</div>';
   return h + '</div>';
 }
@@ -287,14 +293,14 @@ function renderSearch() {
   const q = ($('srchBox').value || '').trim().toLowerCase(), out = $('srchOut');
   if (SRCH_OCA) { if (q.length < 2) { out.innerHTML = '<div class="muted">Type at least two characters of the OCA.</div>'; return; } return renderOca(q, out); }
   if (q.length < 2) { out.innerHTML = '<div class="muted">Type at least two letters.</div>'; return; }
-  const bagName = l => { const m = /^(NORTH|SOUTH)-(.+)$/.exec(l); if (m) return m[1].charAt(0) + m[1].slice(1).toLowerCase() + ' ' + ({ AIRWAY: 'airway bag', ICU: 'ICU bag', HANDTEVY: 'Handtevy bag', TRAUMA: 'trauma bag', STRAPS: 'balloon pump straps', STORE: 'stock room' }[m[2]] || m[2].toLowerCase()); const n = /^(FK|LK|RR)-DRAWER(\d)$/.exec(l); if (n) return (SVC_NAME[n[1]] || n[1]) + ' drawer ' + n[2]; return (l === 'NORTH' || l === 'SOUTH') ? l.charAt(0) + l.slice(1).toLowerCase() + ' medication bag' : (SVC_NAME[l] || locName(l)); };
+  const bagName = l => { const m = /^(NORTH|SOUTH)-(.+)$/.exec(l); if (m) return m[1].charAt(0) + m[1].slice(1).toLowerCase() + ' ' + ({ AIRWAY: 'red bag', ICU: 'IFT bag', HANDTEVY: 'Pedi bag', TRAUMA: 'trauma bag', STRAPS: 'balloon pump straps', STORE: 'stock room' }[m[2]] || m[2].toLowerCase()); const n = /^(FK|LK|RR)-DRAWER(\d)$/.exec(l); if (n) return (SVC_NAME[n[1]] || n[1]) + ' drawer ' + n[2]; return (l === 'NORTH' || l === 'SOUTH') ? l.charAt(0) + l.slice(1).toLowerCase() + ' medication bag' : (SVC_NAME[l] || locName(l)); };
   const rows = [], haveBatch = new Set();
   BATCHES.forEach(b => { const hay = ((b.item_name || '') + ' ' + (b.lot || '') + ' ' + (b.manufacturer || '') + ' ' + bagName(b.location)).toLowerCase(); if (hay.indexOf(q) < 0) return; haveBatch.add(b.location + '|' + b.item_name); const st = bstat(b.expiration); rows.push({ item: b.item_name, lot: b.lot || '', date: b.expiration || '', qty: b.qty || 0, loc: bagName(b.location), label: st[1], k: st[0] }); });
   [...new Set(COUNTS.map(c => c.location))].forEach(loc => { const lc = latestCount(loc); if (!lc) return; lc.map.forEach(r => { if (haveBatch.has(loc + '|' + r.item_name) || !(r.qty > 0)) return; const hay = (r.item_name + ' ' + bagName(loc)).toLowerCase(); if (hay.indexOf(q) < 0) return; const st = r.earliest_expiration ? bstat(r.earliest_expiration) : ['none', 'No date']; rows.push({ item: r.item_name, lot: '', date: r.earliest_expiration || '', qty: r.qty || 0, loc: bagName(loc), label: st[1], k: st[0] }); }); });
   rows.sort((a, b) => a.item.localeCompare(b.item) || (a.date || '9').localeCompare(b.date || '9'));
   if (!rows.length) { out.innerHTML = '<div class="muted">No supplies match "' + esc(q) + '".</div>'; return; }
   const col = k => k === 'bad' ? '#c62828' : k === 'warn' ? '#b26a00' : k === 'ok' ? '#1e8e3e' : '#666';
-  out.innerHTML = '<div class="muted" style="margin-bottom:4px">' + rows.length + ' result' + (rows.length === 1 ? '' : 's') + '</div><div class="scroll"><table><tr><th>Item</th><th>Lot</th><th>Expires</th><th>Status</th><th>Qty</th><th>Where</th></tr>' + rows.slice(0, 300).map(r => '<tr><td>' + esc(r.item) + '</td><td>' + esc(r.lot) + '</td><td>' + esc(r.date) + '</td><td><b style="color:' + col(r.k) + '">' + esc(r.label) + '</b></td><td>' + r.qty + '</td><td>' + esc(r.loc) + '</td></tr>').join('') + '</table></div>' + (rows.length > 300 ? '<div class="muted">Showing the first 300. Type more letters to narrow it down.</div>' : '');
+  out.innerHTML = '<div class="muted" style="margin-bottom:4px">' + rows.length + ' result' + (rows.length === 1 ? '' : 's') + '</div><div class="scroll"><table><tr><th>Item</th><th>Lot</th><th>Expires</th><th>Status</th><th>Qty</th><th>Where</th></tr>' + rows.slice(0, 300).map(r => '<tr><td' + (r.k === 'bad' ? ' class="xred"' : '') + '>' + esc(r.item) + '</td><td>' + esc(r.lot) + '</td><td>' + esc(r.date) + '</td><td><b style="color:' + col(r.k) + '">' + esc(r.label) + '</b></td><td>' + r.qty + '</td><td>' + esc(r.loc) + '</td></tr>').join('') + '</table></div>' + (rows.length > 300 ? '<div class="muted">Showing the first 300. Type more letters to narrow it down.</div>' : '');
 }
 $('srchBox').oninput = renderSearch;
 
@@ -305,7 +311,7 @@ const GLAB = { bad: 'Expired', w30: 'Within 30 days', w60: '31-60 days', w90: '6
 function renderGraphs() {
   const out = $('graphOut');
   if (!BATCHES.length) { out.innerHTML = '<div class="muted">No lots on record yet.</div>'; return; }
-  const bagName = l => { const m = /^(NORTH|SOUTH)-(.+)$/.exec(l); if (m) return m[1].charAt(0) + m[1].slice(1).toLowerCase() + ' ' + ({ AIRWAY: 'airway', ICU: 'ICU', HANDTEVY: 'Handtevy', TRAUMA: 'trauma', STRAPS: 'straps', STORE: 'stock room' }[m[2]] || m[2].toLowerCase()); const n = /^(FK|LK|RR)-DRAWER(\d)$/.exec(l); if (n) return n[1] + ' drawer ' + n[2]; return (l === 'NORTH' || l === 'SOUTH') ? l.charAt(0) + l.slice(1).toLowerCase() + ' medication' : locName(l); };
+  const bagName = l => { const m = /^(NORTH|SOUTH)-(.+)$/.exec(l); if (m) return m[1].charAt(0) + m[1].slice(1).toLowerCase() + ' ' + ({ AIRWAY: 'red', ICU: 'IFT', HANDTEVY: 'Pedi', TRAUMA: 'trauma', STRAPS: 'straps', STORE: 'stock room' }[m[2]] || m[2].toLowerCase()); const n = /^(FK|LK|RR)-DRAWER(\d)$/.exec(l); if (n) return n[1] + ' drawer ' + n[2]; return (l === 'NORTH' || l === 'SOUTH') ? l.charAt(0) + l.slice(1).toLowerCase() + ' medication' : locName(l); };
   const keys = ['bad', 'w30', 'w60', 'w90', 'ok', 'none'];
   const tot = {}, byLoc = {}; keys.forEach(k => tot[k] = 0);
   BATCHES.forEach(b => { const k = gKey(b.expiration), q = b.qty || 0; tot[k] += q; (byLoc[b.location] = byLoc[b.location] || { n: 0 }); byLoc[b.location][k] = (byLoc[b.location][k] || 0) + q; byLoc[b.location].n += q; });
@@ -347,7 +353,7 @@ function renderAsg() {
   $('asgBanner').innerHTML = ['NORTH', 'SOUTH'].map(b => { const a = (BASEASG.find(x => x.base === b) || {}).aircraft; return a ? '<div><img src="' + b.toLowerCase() + '-medication.png" alt="" style="height:56px;vertical-align:middle;margin-right:8px"><span style="background:#ffd54a;color:#14202b;padding:2px 12px;border-radius:8px">' + b + '</span> &nbsp;' + esc((SVC_NAME[a] || a)) + '</div>' : ''; }).join('');
   ['NORTH', 'SOUTH'].forEach(b => {
     const sel = $('asg' + b.charAt(0) + b.slice(1).toLowerCase()), cur = (BASEASG.find(x => x.base === b) || {}).aircraft || '';
-    sel.innerHTML = Object.keys(SVC_NAME).map(t => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(SVC_NAME[t]) + '</option>').join('');
+    sel.innerHTML = Object.keys(SVC_NAME).map(t => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(SVC_NAME[t]) + (SVCOUT[t] ? ' - out of service' : ' - in service') + '</option>').join('');
     if (!cur) sel.innerHTML = '<option value="">Not set</option>' + sel.innerHTML;
   });
 }
@@ -355,8 +361,10 @@ async function setAsg(base, ac) {
   const m = $('asgMsg'); m.style.color = ''; m.textContent = 'Saving...';
   const { error } = await sb.rpc('set_base_assignment', { p_base: base, p_aircraft: ac });
   if (error) { m.textContent = 'Could not save: ' + (error.message || 'error'); return; }
+  let nowIn = '';
+  if (SVCOUT[ac]) { const r2 = await sb.rpc('set_aircraft_service', { p_tail: ac, p_in_service: true }); if (!r2.error) nowIn = ' ' + (SVC_NAME[ac] || ac) + ' was out of service, so it is now marked IN SERVICE.'; }
   await load();
-  m.style.color = '#1e8e3e'; m.textContent = base.charAt(0) + base.slice(1).toLowerCase() + ' base is now on ' + (SVC_NAME[ac] || ac) + '. If that aircraft was on the other base, the two swapped.';
+  m.style.color = '#1e8e3e'; m.textContent = base.charAt(0) + base.slice(1).toLowerCase() + ' base is now on ' + (SVC_NAME[ac] || ac) + '. If that aircraft was on the other base, the two swapped.' + nowIn;
 }
 $('asgNorth').onchange = e => { if (e.target.value) setAsg('NORTH', e.target.value); };
 $('asgSouth').onchange = e => { if (e.target.value) setAsg('SOUTH', e.target.value); };
@@ -372,6 +380,7 @@ async function load() {
     ]);
     try { COUNTS = await fetchAll('inventory_counts', 'counted_at,session_id,location,item_name,qty,earliest_expiration,expired_count,soon_count', 'counted_at'); } catch (e) { COUNTS = []; }
     try { const cs = await sb.rpc('closet_stock'); CLOSETNOW = (!cs.error && cs.data) ? new Map(cs.data.map(r => [r.item_name, +r.on_hand])) : new Map(); } catch (e) { CLOSETNOW = new Map(); }
+    try { const pp = await sb.from('aircraft_par').select('item_name,location,par'); PARLOC = new Map((pp.data || []).map(x => [x.location + '|' + x.item_name, +x.par])); } catch (e) { PARLOC = new Map(); }
     try { const ba = await sb.from('base_assignment').select('base,aircraft'); BASEASG = ba.data || []; } catch (e) { BASEASG = []; }
     try { const k = await sb.from('kits').select('name,barcode,location,updated_at').order('name'); KITS = k.data || []; const m = await sb.from('kit_transfers').select('kit_name,from_loc,to_loc,call_number,moved_at').order('moved_at', { ascending:false }).limit(30); KMOVES = m.data || []; } catch (e) { KITS = []; KMOVES = []; }
     try { const a = await sb.from('assets').select('asset_type,serial,barcode,location,status,updated_at,last_pm').order('asset_type'); ASSETS = a.data || []; const mn = await sb.from('asset_minimums').select('asset_type,location,min_qty'); ASSETMIN = mn.data || []; const sw = await sb.from('swaps').select('from_loc,to_loc,call_number,moved_at,moved,left_behind').order('moved_at', { ascending:false }).limit(20); SWAPS = sw.data || []; } catch (e) { ASSETS = []; ASSETMIN = []; SWAPS = []; }
@@ -421,7 +430,7 @@ function renderExpiry() {
   rows.forEach(r => r.d = daysUntil(r.exp)); rows.sort((a, b) => a.d - b.d || a.name.localeCompare(b.name));
   $('expTiles').innerHTML = bands.map(b => '<div class="tile"><b>' + rows.filter(b[1]).length + '</b><span>' + b[0] + '</span></div>').join('');
   $('expBands').innerHTML = bands.map(b => { const rs = rows.filter(b[1]); return rs.length ? '<h3 style="margin:12px 0 4px;font-size:15px"><span class="tag ' + b[2] + '">' + b[0] + '</span> ' + rs.length + '</h3><div class="scroll"><table><tr><th>Item</th><th>Source</th><th>Where / how many</th><th>Expires</th></tr>' +
-    rs.map(r => '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.src) + '</td><td>' + esc(r.where) + '</td><td>' + esc(r.exp.slice(5, 7) + '/' + r.exp.slice(0, 4)) + '</td></tr>').join('') + '</table></div>' : ''; }).join('') || '';
+    rs.map(r => '<tr><td' + (r.exp < new Date().toISOString().slice(0, 10) ? ' class="xred"' : '') + '>' + esc(r.name) + '</td><td>' + esc(r.src) + '</td><td>' + esc(r.where) + '</td><td>' + esc(r.exp.slice(5, 7) + '/' + r.exp.slice(0, 4)) + '</td></tr>').join('') + '</table></div>' : ''; }).join('') || '';
   const none = !rows.some(r => r.d <= 90);
   $('expNote').textContent = (none ? 'Nothing expired or expiring in the next 90 days. ' : '') + 'Labels show the month only, so an item counts as expiring on the last day of that month.' + (BATCHES.length ? '' : ' Lot expiration records could not be read here, so this list uses counts and item records only.');
 }
@@ -437,7 +446,8 @@ function renderRestock() {
   const inScope = l => sel === 'ALL' ? true : sel === 'STORES' ? /-STORE$/.test(l) : l === sel;
   const tot = new Map();
   latestPerItemLoc().forEach(c => { if (inScope(c.location)) tot.set(c.item_name, (tot.get(c.item_name) || 0) + (+c.qty || 0)); });
-  const withPar = ITEMS.filter(i => i.par_level != null && i.par_level !== '');
+  const parOf = i => PARLOC.has(sel + '|' + i.name) ? PARLOC.get(sel + '|' + i.name) : (i.par_level != null && i.par_level !== '' ? +i.par_level : null);
+  const withPar = ITEMS.filter(i => parOf(i) != null).map(i => Object.assign({}, i, { par_level: parOf(i) }));
   const low = withPar.filter(i => tot.has(i.name) && tot.get(i.name) < +i.par_level).sort((a, b) => (a.sub_container || '').localeCompare(b.sub_container || '') || a.name.localeCompare(b.name));
   const uncounted = withPar.filter(i => !tot.has(i.name)).length;
   $('restock').innerHTML = '<div class="muted" style="font-size:13px;margin-bottom:6px">' + low.length + ' below par, ' + (tot.size - low.length) + ' at or above par, ' + uncounted + ' not counted here yet. Need = par minus the latest count. Counts saved before the Dec 7 update can be partial, so recount before ordering.</div>' +
@@ -459,7 +469,7 @@ function colChart(cols, n1, n2) {
   });
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto" role="img">' + g + '</svg>';
 }
-let BATCHES = [];
+let BATCHES = [], PARLOC = new Map();
 function bstat(exp) {
   if (!exp) return ['none', 'No date'];
   const d = (new Date(exp + 'T23:59:59') - Date.now()) / 864e5;
@@ -484,7 +494,7 @@ function renderBags() {
   $('expChart').innerHTML = '<div class="muted" style="font-size:13px">Units expiring by month</div>' + colChart(cols);
   const order = { bad: 0, warn: 1, none: 2, ok: 3 };
   const sorted = rows.slice().sort((a, b) => (order[bstat(a.expiration)[0]] - order[bstat(b.expiration)[0]]) || (a.expiration || '').localeCompare(b.expiration || '') || a.item_name.localeCompare(b.item_name));
-  $('bagTbl').innerHTML = '<tr><th>Where</th><th>Item</th><th>Lot</th><th>Expires</th><th class="n">Qty</th><th>Status</th></tr>' + (sorted.map(b => { const st = bstat(b.expiration); return '<tr><td>' + esc(b.location) + '</td><td>' + esc(b.item_name) + '</td><td>' + esc(b.lot || '') + '</td><td>' + esc(b.expiration || '') + '</td><td class="n">' + b.qty + '</td><td><span class="tag" style="' + (st[0] === 'bad' ? 'background:var(--badbg);color:var(--swap)' : st[0] === 'warn' ? 'background:var(--warnbg);color:var(--warn)' : 'background:var(--bg);color:var(--used)') + '">' + st[1] + '</span></td></tr>'; }).join('') || '<tr><td class="muted">No batches yet</td></tr>');
+  $('bagTbl').innerHTML = '<tr><th>Where</th><th>Item</th><th>Lot</th><th>Expires</th><th class="n">Qty</th><th>Status</th></tr>' + (sorted.map(b => { const st = bstat(b.expiration); return '<tr><td>' + esc(b.location) + '</td><td' + (st[0] === 'bad' ? ' class="xred"' : '') + '>' + esc(b.item_name) + '</td><td>' + esc(b.lot || '') + '</td><td>' + esc(b.expiration || '') + '</td><td class="n">' + b.qty + '</td><td><span class="tag" style="' + (st[0] === 'bad' ? 'background:var(--badbg);color:var(--swap)' : st[0] === 'warn' ? 'background:var(--warnbg);color:var(--warn)' : 'background:var(--bg);color:var(--used)') + '">' + st[1] + '</span></td></tr>'; }).join('') || '<tr><td class="muted">No batches yet</td></tr>');
 }
 
 function render() {
@@ -545,7 +555,7 @@ function render() {
   const in60 = new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10), in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), in60b = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
   const exp = ITEMS.filter(i => i.earliest_expiration && i.earliest_expiration <= in60).sort((a, b) => a.earliest_expiration.localeCompare(b.earliest_expiration));
   $('expTbl').innerHTML = exp.length ? '<tr><th>Item</th><th>Where</th><th>Expires</th></tr>' + exp.map(i =>
-    '<tr><td>' + esc(i.name) + '</td><td>' + esc(i.sub_container || '') + '</td><td>' + esc(i.earliest_expiration) + (i.earliest_expiration < today ? ' <span class="tag t-expired_swap">EXPIRED</span>' : i.earliest_expiration <= in30 ? ' <span class="tag t-expired_swap">1 month</span>' : i.earliest_expiration <= in60b ? ' <span class="tag t-damaged">2 months</span>' : ' <span class="tag t-returned">3 months</span>') + '</td></tr>').join('')
+    '<tr><td' + (i.earliest_expiration < today ? ' class="xred"' : '') + '>' + esc(i.name) + '</td><td>' + esc(i.sub_container || '') + '</td><td>' + esc(i.earliest_expiration) + (i.earliest_expiration < today ? ' <span class="tag t-expired_swap">EXPIRED</span>' : i.earliest_expiration <= in30 ? ' <span class="tag t-expired_swap">1 month</span>' : i.earliest_expiration <= in60b ? ' <span class="tag t-damaged">2 months</span>' : ' <span class="tag t-returned">3 months</span>') + '</td></tr>').join('')
     : '<tr><td class="muted">Nothing expiring in the next 3 months</td></tr>';
 
   $('kitAsg').innerHTML = BASEASG.length ? BASEASG.map(b => '<b>' + esc(b.base.charAt(0) + b.base.slice(1).toLowerCase()) + '</b> is on <b>' + esc(b.aircraft) + '</b>').join(' &middot; ') : '';
