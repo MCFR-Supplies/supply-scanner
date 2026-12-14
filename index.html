@@ -319,7 +319,7 @@ let onboard = new Map(), onboardLoc = null;   // items aboard the selected aircr
 let closet = new Map();      // item name -> units left in the closet (from the last closet count)
 let lastScanId = null, lastScanAction = null;
 let runReason = 'used';       // reason applied to each REMOVE scan
-const AC_NAME = { RR:'Romeo Romeo', FK:'Fox Kilo', LK:'Lima Kilo', NORTH:'North', SOUTH:'South', 'NORTH-STORE':'North Stock Room', 'SOUTH-STORE':'South Stock Room', 'NORTH-AIRWAY':'North Airway Bag', 'NORTH-ICU':'North ICU Bag', 'NORTH-HANDTEVY':'North Handtevy Bag', 'SOUTH-AIRWAY':'South Airway Bag', 'SOUTH-ICU':'South ICU Bag', 'SOUTH-HANDTEVY':'South Handtevy Bag', 'SOUTH-TRAUMA':'South Trauma Bag', 'SOUTH-DRAWER1':'South Drawer 1 (Upper)', 'SOUTH-DRAWER2':'South Drawer 2 (Middle)', 'SOUTH-DRAWER3':'South Drawer 3 (Lower)' };
+const AC_NAME = { RR:'Romeo Romeo', FK:'Fox Kilo', LK:'Lima Kilo', NORTH:'North', SOUTH:'South', 'NORTH-STORE':'North Stock Room', 'SOUTH-STORE':'South Stock Room', 'NORTH-AIRWAY':'North Airway Bag', 'NORTH-ICU':'North ICU Bag', 'NORTH-HANDTEVY':'North Handtevy Bag', 'SOUTH-AIRWAY':'South Airway Bag', 'SOUTH-ICU':'South ICU Bag', 'SOUTH-HANDTEVY':'South Handtevy Bag', 'SOUTH-TRAUMA':'South Trauma Bag', 'FK-DRAWER1':'Fox Kilo Drawer 1 (Upper)', 'FK-DRAWER2':'Fox Kilo Drawer 2 (Middle)', 'FK-DRAWER3':'Fox Kilo Drawer 3 (Lower)', 'LK-DRAWER1':'Lima Kilo Drawer 1 (Upper)', 'LK-DRAWER2':'Lima Kilo Drawer 2 (Middle)', 'LK-DRAWER3':'Lima Kilo Drawer 3 (Lower)', 'RR-DRAWER1':'Romeo Romeo Drawer 1 (Upper)', 'RR-DRAWER2':'Romeo Romeo Drawer 2 (Middle)', 'RR-DRAWER3':'Romeo Romeo Drawer 3 (Lower)' };
 const REASONS = [['used','Used on patient'],['expired_swap','Expired'],['damaged','Damaged'],['returned','Returned'],['missing','Missing']];
 let scans = [];               // one entry per scan: { id, name }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -394,10 +394,10 @@ let svcOut = LS.get('svcOut', {});   // aircraft that are out of service
 const SUBLOC_ICON = { STORE:'&#128451;', AIRWAY:'&#129786;', ICU:'&#128137;', HANDTEVY:'&#128118;', TRAUMA:'&#129657;', DRAWER1:'&#128452;', DRAWER2:'&#128452;', DRAWER3:'&#128452;' };
 let baseView = null;   // which base's bags screen is open (NORTH / SOUTH), or null
 function renderAircraft() {
-  const BASES = ['NORTH', 'SOUTH'], isSub = t => /^(NORTH|SOUTH)-/.test(t);
+  const BASES = ['NORTH', 'SOUTH'], isSub = t => /^(NORTH|SOUTH|FK|LK|RR)-/.test(t);
   const tails = aircraft.filter(t => BASES.indexOf(t) < 0 && !isSub(t));
   const baseLocs = [];
-  BASES.forEach(b => ['', '-AIRWAY', '-ICU', '-HANDTEVY', '-TRAUMA', '-DRAWER1', '-DRAWER2', '-DRAWER3', '-STORE'].forEach(x => { if (aircraft.indexOf(b + x) >= 0) baseLocs.push(b + x); }));
+  BASES.forEach(b => ['', '-AIRWAY', '-ICU', '-HANDTEVY', '-TRAUMA', '-STORE'].forEach(x => { if (aircraft.indexOf(b + x) >= 0) baseLocs.push(b + x); }));
   const locs = tails.concat(mode === 'kit' ? baseLocs.filter(t => BASES.indexOf(t) >= 0) : baseLocs, mode === 'inv' || mode === 'kit' ? ['CLOSET'] : []);
   const cur = mode === 'kit' ? (kit ? kit.location : kitFrom) : selAircraft;
   const btn = t => {
@@ -418,7 +418,8 @@ function renderAircraft() {
     return;
   }
   if (mode !== 'kit') {
-    $('acRow').innerHTML = flat(locs.filter(t => tails.indexOf(t) >= 0).map(btn).join('')) +
+    const drawerRow = t => aircraft.filter(x => x.indexOf(t + '-DRAWER') === 0).sort().map(x => '<button class="ac base store' + (x === cur ? ' on' : '') + '" data-t="' + esc(x) + '" style="flex:1;min-height:80px;font-size:22px"><span style="font-size:34px;vertical-align:middle;margin-right:8px;pointer-events:none">&#128452;</span>Drawer ' + x.slice(-1) + '</button>').join('');
+    $('acRow').innerHTML = flat(locs.filter(t => tails.indexOf(t) >= 0).map(t => btn(t) + (mode === 'inv' ? '<div style="flex-basis:100%;display:flex;gap:8px">' + drawerRow(t) + '</div>' : '')).join('')) +
       '<div style="flex-basis:100%;display:flex;gap:10px">' + BASES.filter(b => locs.indexOf(b) >= 0).map(entry).join('') + '</div>' +
       flat(locs.filter(t => t === 'CLOSET').map(btn).join(''));
     return;

@@ -91,7 +91,15 @@
   <div class="card" id="svcCard"><h2>Aircraft status</h2>
     <div id="svcRow" style="display:flex;gap:10px;flex-wrap:wrap"></div>
     <div class="err" id="svcErr"></div>
-    <p class="muted" style="font-size:13px">Tap an aircraft to switch it between in service and out of service. The scanner shows the tag next to each aircraft.</p></div>
+    <h3 style="margin:14px 0 6px">Which aircraft is on each base</h3>
+    <div class="filters" id="asgRow"><div><label for="asgNorth">North base</label><select id="asgNorth"></select></div><div><label for="asgSouth">South base</label><select id="asgSouth"></select></div></div>
+    <div class="err" id="asgMsg"></div>
+    <p class="muted" style="font-size:13px">Tap an aircraft to switch it between in service and out of service. It saves right away, and an Undo link appears. The scanner shows the tag next to each aircraft.</p></div>
+
+  <div class="card" id="contCard"><h2>What is on an aircraft</h2>
+    <div class="filters"><div><label for="contSel">Aircraft</label><select id="contSel"></select></div></div>
+    <div id="contOut"></div>
+    <p class="muted" style="font-size:13px">Shows the aircraft's three drawers and the bags on its base, from the latest count of each. Only aircraft in service are listed.</p></div>
 
   <div class="grid" id="acCards"></div>
 
@@ -195,15 +203,77 @@ function renderSvc(ac) {
   const list = ac.filter(a => SVC_NAME[a.tail]);
   $('svcRow').innerHTML = list.map(a => { const out = a.in_service === false; return '<button class="svcbtn" data-t="' + esc(a.tail) + '" data-out="' + (out ? 1 : 0) + '" style="flex:1;min-width:200px;padding:14px;font-size:18px;font-weight:800;color:#fff;background:' + (out ? '#c62828' : '#1e8e3e') + '">' + esc(SVC_NAME[a.tail]) + '<br><span style="font-size:14px">' + (out ? 'OUT OF SERVICE' : 'IN SERVICE') + ' (tap to change)</span></button>'; }).join('');
 }
-$('svcRow').onclick = async e => {
+async function setSvc(t, inSvc, isUndo) {
+  const err = $('svcErr'); err.style.color = ''; err.textContent = 'Saving...';
+  const { error } = await sb.rpc('set_aircraft_service', { p_tail: t, p_in_service: inSvc });
+  if (error) { err.textContent = 'Could not save: ' + (error.message || 'error'); return; }
+  await load();
+  err.style.color = '#1e8e3e';
+  err.innerHTML = esc(SVC_NAME[t] || t) + ' is now ' + (inSvc ? 'IN SERVICE' : 'OUT OF SERVICE') + '.' + (isUndo ? '' : ' <a href="#" id="svcUndo" style="margin-left:8px">Undo</a>');
+  const u = $('svcUndo'); if (u) u.onclick = ev => { ev.preventDefault(); setSvc(t, !inSvc, true); };
+}
+$('svcRow').onclick = e => {
   const b = e.target.closest && e.target.closest('button.svcbtn'); if (!b) return;
-  const t = b.dataset.t, goingOut = b.dataset.out !== '1';
-  if (!confirm((SVC_NAME[t] || t) + ': mark ' + (goingOut ? 'OUT OF SERVICE' : 'IN SERVICE') + '?')) return;
-  $('svcErr').textContent = '';
-  const { error } = await sb.rpc('set_aircraft_service', { p_tail: t, p_in_service: !goingOut });
-  if (error) { $('svcErr').textContent = error.message; return; }
-  load();
+  setSvc(b.dataset.t, b.dataset.out === '1', false);   // out now -> put in service, and the reverse
 };
+
+
+function renderContSel(ac) {
+  const sel = $('contSel'), cur = sel.value;
+  const live = ac.filter(a => SVC_NAME[a.tail] && a.in_service !== false);
+  sel.innerHTML = live.length ? live.map(a => '<option value="' + esc(a.tail) + '">' + esc(SVC_NAME[a.tail]) + '</option>').join('') : '<option value="">No aircraft in service</option>';
+  if (live.some(a => a.tail === cur)) sel.value = cur;
+  renderCont();
+}
+function contTable(title, loc) {
+  const lc = latestCount(loc);
+  const bat = BATCHES.filter(x => x.location === loc);
+  const exps = [];   // everything expired or expiring within 90 days
+  if (lc) lc.map.forEach(r => {
+    const st = r.earliest_expiration ? bstat(r.earliest_expiration) : null;
+    if ((st && (st[0] === 'bad' || st[0] === 'warn')) || (r.expired_count || 0) > 0 || (r.soon_count || 0) > 0)
+      exps.push({ item: r.item_name, qty: r.qty || 0, date: r.earliest_expiration || '', lot: '', label: st ? st[1] : ((r.expired_count || 0) > 0 ? 'EXPIRED' : 'Soon'), bad: (st ? st[0] : ((r.expired_count || 0) > 0 ? 'bad' : 'warn')) === 'bad' });
+  });
+  bat.forEach(x => { const st = bstat(x.expiration); if (st[0] === 'bad' || st[0] === 'warn') exps.push({ item: x.item_name, qty: x.qty || 0, date: x.expiration || '', lot: x.lot || '', label: st[1], bad: st[0] === 'bad' }); });
+  exps.sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+  const nExp = exps.filter(e => e.bad).length, nSoon = exps.length - nExp;
+  const badge = !lc && !bat.length ? '<span class="muted"> &middot; no count yet</span>' : '<span style="margin-left:10px;font-size:14px;font-weight:700;color:' + (exps.length ? '#c62828' : '#1e8e3e') + '">' + (exps.length ? (nExp ? nExp + ' expired' : '') + (nExp && nSoon ? ', ' : '') + (nSoon ? nSoon + ' expiring soon' : '') : 'nothing expiring') + '</span>';
+  let body = '';
+  if (exps.length) body += '<div class="scroll"><table><tr><th>Item</th><th>Lot</th><th>Qty</th><th>Expires</th><th>Status</th></tr>' + exps.map(e => '<tr><td>' + esc(e.item) + '</td><td>' + esc(e.lot) + '</td><td>' + e.qty + '</td><td>' + esc(e.date) + '</td><td><b style="color:' + (e.bad ? '#c62828' : '#b26a00') + '">' + esc(e.label) + '</b></td></tr>').join('') + '</table></div>';
+  else body += '<div class="muted">Nothing expired or expiring within 90 days.</div>';
+  if (lc) {
+    const rows = [...lc.map.values()].sort((a, b) => a.item_name.localeCompare(b.item_name));
+    body += '<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">All items in this location (' + rows.length + ')</summary><div class="muted" style="font-size:12px;margin:4px 0">Counted ' + esc(String(lc.at).slice(0, 16).replace('T', ' ')) + '</div><div class="scroll"><table><tr><th>Item</th><th>Qty</th><th>Earliest expiration</th></tr>' +
+      rows.map(r => '<tr><td>' + esc(r.item_name) + '</td><td>' + (r.qty || 0) + '</td><td>' + esc(r.earliest_expiration || '') + '</td></tr>').join('') + '</table></div></details>';
+  }
+  return '<details class="contBox" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px"><summary style="cursor:pointer;font-weight:800;font-size:17px">' + esc(title) + badge + '</summary><div style="margin-top:8px">' + body + '</div></details>';
+}
+function renderCont() {
+  const t = $('contSel').value; if (!t) { $('contOut').innerHTML = ''; return; }
+  const asg = BASEASG.find(b => b.aircraft === t), base = asg ? asg.base : null;
+  let h = '<h3 style="margin:10px 0 0">' + esc(SVC_NAME[t] || t) + (base ? ' &middot; bags from ' + esc(base.charAt(0) + base.slice(1).toLowerCase()) : ' &middot; no base assigned') + '</h3>';
+  for (let n = 1; n <= 3; n++) h += contTable('Drawer ' + n + ['', ' (upper)', ' (middle)', ' (lower)'][n], t + '-DRAWER' + n);
+  if (base) [['', 'Medication bag'], ['-AIRWAY', 'Airway bag'], ['-ICU', 'ICU bag'], ['-HANDTEVY', 'Handtevy bag'], ['-TRAUMA', 'Trauma bag']].forEach(x => { if (x[0] !== '-TRAUMA' || COUNTS.some(c => c.location === base + x[0])) h += contTable(x[1], base + x[0]); });
+  $('contOut').innerHTML = h;
+}
+$('contSel').onchange = renderCont;
+
+function renderAsg() {
+  ['NORTH', 'SOUTH'].forEach(b => {
+    const sel = $('asg' + b.charAt(0) + b.slice(1).toLowerCase()), cur = (BASEASG.find(x => x.base === b) || {}).aircraft || '';
+    sel.innerHTML = Object.keys(SVC_NAME).map(t => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(SVC_NAME[t]) + '</option>').join('');
+    if (!cur) sel.innerHTML = '<option value="">Not set</option>' + sel.innerHTML;
+  });
+}
+async function setAsg(base, ac) {
+  const m = $('asgMsg'); m.style.color = ''; m.textContent = 'Saving...';
+  const { error } = await sb.rpc('set_base_assignment', { p_base: base, p_aircraft: ac });
+  if (error) { m.textContent = 'Could not save: ' + (error.message || 'error'); return; }
+  await load();
+  m.style.color = '#1e8e3e'; m.textContent = base.charAt(0) + base.slice(1).toLowerCase() + ' base is now on ' + (SVC_NAME[ac] || ac) + '. If that aircraft was on the other base, the two swapped.';
+}
+$('asgNorth').onchange = e => { if (e.target.value) setAsg('NORTH', e.target.value); };
+$('asgSouth').onchange = e => { if (e.target.value) setAsg('SOUTH', e.target.value); };
 
 async function load() {
   $('dashErr').textContent = 'Loading...';
@@ -224,7 +294,7 @@ async function load() {
     const sel = $('acSel'), cur = sel.value;
     sel.innerHTML = '<option value="">All aircraft</option>' + ac.map(a => '<option>' + esc(a.tail) + '</option>').join('');
     sel.value = cur;
-    renderSvc(ac);
+    renderSvc(ac); renderAsg(); renderContSel(ac);
     $('dashErr').textContent = '';
     render(); renderBags(); renderExpiry(); renderRestock(); if ($('lotQ').value) lotSearch();
   } catch (e) { $('dashErr').textContent = 'Could not load: ' + (e.message || e) + '. If this says permission denied, run the dashboard SQL first.'; }
