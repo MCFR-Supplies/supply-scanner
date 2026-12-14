@@ -46,6 +46,11 @@
   td.xred { background:#fbd0cf; color:#8a1c17; font-weight:700; }
   @media (prefers-color-scheme: dark) { td.xred { background:#5a2321; color:#ffd9d6; } }
   td.n, th.n { text-align:center; }
+  button.light, button.danger { font:inherit; font-size:12px; font-weight:700; padding:3px 9px; border-radius:6px; border:1px solid #c9d1d9; background:#f3f5f7; color:#1f2d3a; cursor:pointer; }
+  button.danger { background:#fde4e2; color:#8a1c17; border-color:#f1b3ae; }
+  button[disabled] { opacity:.5; }
+  .t-orange { background:#ffe0b2; color:#a64500; }
+  @media (prefers-color-scheme: dark) { .t-orange { background:#4a2a0a; color:#ffb74d; } }
   .tag { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; font-weight:700; }
   .t-checkout { background:var(--bg); color:var(--on); } .t-used { background:var(--bg); color:var(--used); } .t-expired_swap { background:var(--badbg); color:var(--swap); } .t-damaged { background:var(--badbg); color:var(--warn); } .t-missing { background:var(--badbg); color:var(--swap); } .t-returned { background:var(--bg); color:var(--on); }
   .hidden { display:none !important; }
@@ -141,6 +146,8 @@
     <div id="restock"></div></div>
 
   <div class="card"><h2>Below par (last closet count)</h2><div id="belowPar"></div></div>
+
+  <div class="card"><h2>Expired list (pulled from the bags)</h2><div class="muted" style="font-size:13px;margin-bottom:6px">Items moved here keep a record of the bag or drawer they came from.</div><div class="scroll"><table id="expList"></table></div></div>
 
   <div class="card"><h2>Expiring soon on the shelf (closet records)</h2>
     <div class="scroll"><table id="expTbl"></table></div></div>
@@ -251,15 +258,15 @@ function contTable(title, loc, rawTitle) {
   const exps = [];   // everything expired or expiring within 90 days
   if (lc) lc.map.forEach(r => {
     const st = r.earliest_expiration ? bstat(r.earliest_expiration) : null;
-    if ((st && (st[0] === 'bad' || st[0] === 'warn')) || (r.expired_count || 0) > 0 || (r.soon_count || 0) > 0)
+    if ((st && (st[0] === 'bad' || st[0] === 'w30' || st[0] === 'warn')) || (r.expired_count || 0) > 0 || (r.soon_count || 0) > 0)
       exps.push({ item: r.item_name, qty: r.qty || 0, date: r.earliest_expiration || '', lot: '', label: st ? st[1] : ((r.expired_count || 0) > 0 ? 'EXPIRED' : 'Soon'), bad: (st ? st[0] : ((r.expired_count || 0) > 0 ? 'bad' : 'warn')) === 'bad' });
   });
-  bat.forEach(x => { const st = bstat(x.expiration); if (st[0] === 'bad' || st[0] === 'warn') exps.push({ item: x.item_name, qty: x.qty || 0, date: x.expiration || '', lot: x.lot || '', label: st[1], bad: st[0] === 'bad' }); });
+  bat.forEach(x => { const st = bstat(x.expiration); if (st[0] === 'bad' || st[0] === 'w30' || st[0] === 'warn') exps.push({ item: x.item_name, qty: x.qty || 0, date: x.expiration || '', lot: x.lot || '', label: st[1], bad: st[0] === 'bad' }); });
   exps.sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
   const nExp = exps.filter(e => e.bad).length, nSoon = exps.length - nExp;
   const badge = !lc && !bat.length ? '<span class="muted"> &middot; no count yet</span>' : '<span style="margin-left:10px;font-size:14px;font-weight:700;color:' + (exps.length ? '#c62828' : '#1e8e3e') + '">' + (exps.length ? (nExp ? nExp + ' expired' : '') + (nExp && nSoon ? ', ' : '') + (nSoon ? nSoon + ' expiring soon' : '') : 'nothing expiring') + '</span>';
   let body = '';
-  if (exps.length) body += '<div class="scroll"><table><tr><th>Item</th><th>Lot</th><th class="n">Qty</th><th class="n">Par</th><th>Expires</th><th>Status</th></tr>' + exps.map(e => { const pr = parFor(loc, e.item); return '<tr><td' + (e.bad ? ' class="xred"' : '') + '>' + esc(e.item) + '</td><td>' + esc(e.lot) + '</td><td class="n">' + e.qty + '</td><td class="n">' + (pr == null ? '' : pr) + '</td><td>' + esc(e.date) + '</td><td><b style="color:' + (e.bad ? '#c62828' : '#b26a00') + '">' + esc(e.label) + '</b></td></tr>'; }).join('') + '</table></div>';
+  if (exps.length) body += '<div class="scroll"><table><tr><th>Item</th><th>Lot</th><th class="n">Qty</th><th class="n">Par</th><th>Expires</th><th>Status</th><th></th></tr>' + exps.map(e => { const pr = parFor(loc, e.item); return '<tr><td' + (e.bad ? ' class="xred"' : '') + '>' + esc(e.item) + '</td><td>' + esc(e.lot) + '</td><td class="n">' + e.qty + '</td><td class="n">' + (pr == null ? '' : pr) + '</td><td>' + esc(e.date) + '</td><td><b style="color:' + (e.bad ? '#c62828' : e.label === '30 days' ? '#ef6c00' : '#b26a00') + '">' + esc(e.label) + '</b></td><td style="white-space:nowrap">' + (e.label === 'EXPIRED' ? '<button class="light" data-act="move" data-item="' + esc(e.item) + '" data-loc="' + esc(loc) + '">Move to expired</button> <button class="danger" data-act="remove" data-item="' + esc(e.item) + '" data-loc="' + esc(loc) + '">Remove</button>' : '') + '</td></tr>'; }).join('') + '</table></div>';
   else body += '<div class="muted">Nothing expired or expiring within 90 days.</div>';
   if (lc) {
     const rows = [...lc.map.values()].sort((a, b) => a.item_name.localeCompare(b.item_name));
@@ -286,7 +293,7 @@ $('srchOca').style.background = '#e8eef3'; $('srchOca').style.color = '#14202b';
 function renderOca(q, out) {
   const rows = LOG.filter(r => r.mission_number && String(r.mission_number).toLowerCase().indexOf(q) >= 0).sort((a, b) => String(b.scanned_at).localeCompare(String(a.scanned_at)));
   if (!rows.length) { out.innerHTML = '<div class="muted">No scans are recorded under an OCA matching "' + esc(q) + '". Scans only carry an OCA when it was typed into the Mission / OCA box at scan time.</div>'; return; }
-  const col = k => k === 'bad' ? '#c62828' : k === 'warn' ? '#b26a00' : k === 'ok' ? '#1e8e3e' : '#666';
+  const col = k => k === 'bad' ? '#c62828' : k === 'w30' ? '#ef6c00' : k === 'warn' ? '#b26a00' : k === 'ok' ? '#1e8e3e' : '#666';
   out.innerHTML = '<div class="muted" style="margin-bottom:4px">' + rows.length + ' scan' + (rows.length === 1 ? '' : 's') + '</div><div class="scroll"><table><tr><th>OCA</th><th>When</th><th>Item</th><th>Lot</th><th>Expires</th><th>Status</th><th>Aircraft</th><th>Who</th></tr>' + rows.slice(0, 300).map(r => { const st = r.expiration_date ? bstat(r.expiration_date) : ['none', 'No date']; return '<tr><td>' + esc(r.mission_number) + '</td><td>' + new Date(r.scanned_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '</td><td>' + esc(r.item_name || '') + '</td><td>' + esc(r.lot || '') + '</td><td>' + esc(r.expiration_date || '') + '</td><td><b style="color:' + col(st[0]) + '">' + esc(st[1]) + '</b></td><td>' + esc(r.aircraft || '') + '</td><td>' + esc(STAFF[r.call_number] || r.call_number || '') + '</td></tr>'; }).join('') + '</table></div>';
 }
 function renderSearch() {
@@ -299,7 +306,7 @@ function renderSearch() {
   [...new Set(COUNTS.map(c => c.location))].forEach(loc => { const lc = latestCount(loc); if (!lc) return; lc.map.forEach(r => { if (haveBatch.has(loc + '|' + r.item_name) || !(r.qty > 0)) return; const hay = (r.item_name + ' ' + bagName(loc)).toLowerCase(); if (hay.indexOf(q) < 0) return; const st = r.earliest_expiration ? bstat(r.earliest_expiration) : ['none', 'No date']; rows.push({ item: r.item_name, lot: '', date: r.earliest_expiration || '', qty: r.qty || 0, loc: bagName(loc), label: st[1], k: st[0] }); }); });
   rows.sort((a, b) => a.item.localeCompare(b.item) || (a.date || '9').localeCompare(b.date || '9'));
   if (!rows.length) { out.innerHTML = '<div class="muted">No supplies match "' + esc(q) + '".</div>'; return; }
-  const col = k => k === 'bad' ? '#c62828' : k === 'warn' ? '#b26a00' : k === 'ok' ? '#1e8e3e' : '#666';
+  const col = k => k === 'bad' ? '#c62828' : k === 'w30' ? '#ef6c00' : k === 'warn' ? '#b26a00' : k === 'ok' ? '#1e8e3e' : '#666';
   out.innerHTML = '<div class="muted" style="margin-bottom:4px">' + rows.length + ' result' + (rows.length === 1 ? '' : 's') + '</div><div class="scroll"><table><tr><th>Item</th><th>Lot</th><th>Expires</th><th>Status</th><th>Qty</th><th>Where</th></tr>' + rows.slice(0, 300).map(r => '<tr><td' + (r.k === 'bad' ? ' class="xred"' : '') + '>' + esc(r.item) + '</td><td>' + esc(r.lot) + '</td><td>' + esc(r.date) + '</td><td><b style="color:' + col(r.k) + '">' + esc(r.label) + '</b></td><td>' + r.qty + '</td><td>' + esc(r.loc) + '</td></tr>').join('') + '</table></div>' + (rows.length > 300 ? '<div class="muted">Showing the first 300. Type more letters to narrow it down.</div>' : '');
 }
 $('srchBox').oninput = renderSearch;
@@ -384,14 +391,15 @@ async function load() {
     try { const ba = await sb.from('base_assignment').select('base,aircraft'); BASEASG = ba.data || []; } catch (e) { BASEASG = []; }
     try { const k = await sb.from('kits').select('name,barcode,location,updated_at').order('name'); KITS = k.data || []; const m = await sb.from('kit_transfers').select('kit_name,from_loc,to_loc,call_number,moved_at').order('moved_at', { ascending:false }).limit(30); KMOVES = m.data || []; } catch (e) { KITS = []; KMOVES = []; }
     try { const a = await sb.from('assets').select('asset_type,serial,barcode,location,status,updated_at,last_pm').order('asset_type'); ASSETS = a.data || []; const mn = await sb.from('asset_minimums').select('asset_type,location,min_qty'); ASSETMIN = mn.data || []; const sw = await sb.from('swaps').select('from_loc,to_loc,call_number,moved_at,moved,left_behind').order('moved_at', { ascending:false }).limit(20); SWAPS = sw.data || []; } catch (e) { ASSETS = []; ASSETMIN = []; SWAPS = []; }
-    try { BATCHES = (await fetchAll('batches', 'item_name,manufacturer,lot,expiration,qty,location,status')).filter(b => b.status === 'active'); } catch (e) { BATCHES = []; }
+    try { const ab = (await fetchAll('batches', 'id,item_name,manufacturer,lot,expiration,qty,location,status')).filter(b => b.status === 'active'); BATCHES = ab.filter(b => b.location !== 'EXPIRED'); EXPB = ab.filter(b => b.location === 'EXPIRED' && b.qty > 0); } catch (e) { BATCHES = []; EXPB = []; }
+    try { const ev = await sb.from('batch_events').select('batch_id,from_loc,at,call_number,reason').eq('to_loc', 'EXPIRED').order('at', { ascending:false }); EXPEV = ev.data || []; } catch (e) { EXPEV = []; }
     LOG = log; ITEMS = items; STAFF = {}; staff.forEach(s => STAFF[s.call_number] = s.name);
     const sel = $('acSel'), cur = sel.value;
     sel.innerHTML = '<option value="">All aircraft</option>' + ac.map(a => '<option>' + esc(a.tail) + '</option>').join('');
     sel.value = cur;
     renderSvc(ac); renderAsg(); renderContSel(ac);
     $('dashErr').textContent = '';
-    render(); renderBags(); renderExpiry(); renderRestock(); if ($('lotQ').value) lotSearch();
+    render(); renderBags(); renderExpiry(); renderRestock(); renderExpList(); if ($('lotQ').value) lotSearch();
   } catch (e) { $('dashErr').textContent = 'Could not load: ' + (e.message || e) + '. If this says permission denied, run the dashboard SQL first.'; }
 }
 
@@ -426,7 +434,7 @@ function renderExpiry() {
   lots.forEach(o => rows.push({ name: o.name, exp: o.exp, src: o.src, where: o.where.join(', ') }));
   latestPerItemLoc().forEach(c => { if (c.earliest_expiration) { rows.push({ name: c.item_name, exp: c.earliest_expiration, src: 'count', where: locName(c.location) + ' ' + c.qty }); seen.add(c.item_name); } });
   ITEMS.forEach(i => { if (i.earliest_expiration && !seen.has(i.name)) rows.push({ name: i.name, exp: String(i.earliest_expiration).slice(0, 10), src: 'date on file, not counted', where: '' }); });
-  const bands = [['Expired', r => r.d < 0, 't-expired_swap'], ['Within 30 days', r => r.d >= 0 && r.d <= 30, 't-expired_swap'], ['31 to 60 days', r => r.d > 30 && r.d <= 60, 't-damaged'], ['61 to 90 days', r => r.d > 60 && r.d <= 90, 't-returned']];
+  const bands = [['Expired', r => r.d < 0, 't-expired_swap'], ['Within 30 days', r => r.d >= 0 && r.d <= 30, 't-orange'], ['31 to 60 days', r => r.d > 30 && r.d <= 60, 't-damaged'], ['61 to 90 days', r => r.d > 60 && r.d <= 90, 't-returned']];
   rows.forEach(r => r.d = daysUntil(r.exp)); rows.sort((a, b) => a.d - b.d || a.name.localeCompare(b.name));
   $('expTiles').innerHTML = bands.map(b => '<div class="tile"><b>' + rows.filter(b[1]).length + '</b><span>' + b[0] + '</span></div>').join('');
   $('expBands').innerHTML = bands.map(b => { const rs = rows.filter(b[1]); return rs.length ? '<h3 style="margin:12px 0 4px;font-size:15px"><span class="tag ' + b[2] + '">' + b[0] + '</span> ' + rs.length + '</h3><div class="scroll"><table><tr><th>Item</th><th>Source</th><th>Where / how many</th><th>Expires</th></tr>' +
@@ -469,11 +477,27 @@ function colChart(cols, n1, n2) {
   });
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto" role="img">' + g + '</svg>';
 }
-let BATCHES = [], PARLOC = new Map();
+let BATCHES = [], EXPB = [], EXPEV = [], PARLOC = new Map();
+function renderExpList() { const ev = {}; EXPEV.forEach(x => { if (!ev[x.batch_id]) ev[x.batch_id] = x; }); const t = $('expList'); if (!t) return; t.innerHTML = EXPB.length ? '<tr><th>Item</th><th>Lot</th><th class="n">Qty</th><th>Expired</th><th>Came from</th><th>Moved</th><th>By</th></tr>' + EXPB.slice().sort((a, b) => (a.item_name || '').localeCompare(b.item_name || '')).map(b => { const x = ev[b.id] || {}; return '<tr><td class="xred">' + esc(b.item_name) + '</td><td>' + esc(b.lot || '') + '</td><td class="n">' + b.qty + '</td><td>' + esc(b.expiration || '') + '</td><td><b>' + esc(x.from_loc ? bagLabel(x.from_loc) : 'unknown') + '</b></td><td>' + (x.at ? new Date(x.at).toLocaleDateString([], { month:'short', day:'numeric', year:'numeric' }) : '') + '</td><td>' + esc(x.call_number || '') + '</td></tr>'; }).join('') : '<tr><td class="muted">Nothing on the expired list.</td></tr>'; }
+function bagLabel(l) { l = String(l || ''); let m = /^(NORTH|SOUTH)(?:-(.+))?$/.exec(l); if (m) { const b = m[1].charAt(0) + m[1].slice(1).toLowerCase(); return b + ' ' + (!m[2] ? 'medication bag' : ({ AIRWAY: 'Red bag', ICU: 'IFT bag', HANDTEVY: 'Pedi bag', TRAUMA: 'Trauma bag', STRAPS: 'Balloon pump straps bag', STORE: 'stock room' }[m[2]] || m[2].toLowerCase())); } m = /^([A-Z]{2})-DRAWER(\d)$/.exec(l); if (m) return m[1] + ' drawer ' + m[2]; m = /^([A-Z]{2})-CABINET$/.exec(l); if (m) return m[1] + ' cabinet'; return l; }
+function callSign() { let c = ''; try { c = sessionStorage.getItem('callsign') || ''; } catch (e) {} if (!c) c = (window.prompt('Enter your call number to make this change:') || '').trim(); return c; }
+async function expireAct(btn) {
+  const item = btn.dataset.item, loc = btn.dataset.loc, act = btn.dataset.act;
+  const msg = (act === 'move' ? 'Move to the Expired list' : 'Remove (void)') + ': ' + item + '\nFrom: ' + bagLabel(loc) + '\n\nThe expired units of this item in this location. This is logged with where it came from.' + (act === 'remove' ? ' Removed stock stays in the history.' : '') + '\n\nContinue?';
+  if (!window.confirm(msg)) return;
+  const call = callSign(); if (!call) return;
+  btn.disabled = true;
+  const r = await sb.rpc('expire_stock', { p_call: call, p_item: item, p_loc: loc, p_action: act, p_reason: act === 'move' ? 'Expired - moved to expired list' : 'Expired - removed' });
+  if (r.error) { btn.disabled = false; window.alert(r.error.message); return; }
+  try { sessionStorage.setItem('callsign', call); } catch (e) {}
+  window.alert((act === 'move' ? 'Moved ' : 'Removed ') + r.data.units + ' unit(s) of ' + item + ' from ' + bagLabel(loc) + '.');
+  load();
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button[data-act]'); if (b) expireAct(b); });
 function bstat(exp) {
   if (!exp) return ['none', 'No date'];
   const d = (new Date(exp + 'T23:59:59') - Date.now()) / 864e5;
-  return d < 0 ? ['bad', 'EXPIRED'] : d <= 30 ? ['bad', '30 days'] : d <= 60 ? ['warn', '60 days'] : d <= 90 ? ['warn', '90 days'] : ['ok', 'OK'];
+  return d < 0 ? ['bad', 'EXPIRED'] : d <= 30 ? ['w30', '30 days'] : d <= 60 ? ['warn', '60 days'] : d <= 90 ? ['warn', '90 days'] : ['ok', 'OK'];
 }
 function renderBags() {
   const sel = $('bagSel'), cur = sel.value;
@@ -492,9 +516,9 @@ function renderBags() {
     cols.push({ label: d.toLocaleString('en', { month: 'short' }) + ' ' + String(d.getFullYear()).slice(2), parts: [{ v, c: i < 3 ? 'var(--warn)' : 'var(--used)' }] });
   }
   $('expChart').innerHTML = '<div class="muted" style="font-size:13px">Units expiring by month</div>' + colChart(cols);
-  const order = { bad: 0, warn: 1, none: 2, ok: 3 };
+  const order = { bad: 0, w30: 1, warn: 2, none: 3, ok: 4 };
   const sorted = rows.slice().sort((a, b) => (order[bstat(a.expiration)[0]] - order[bstat(b.expiration)[0]]) || (a.expiration || '').localeCompare(b.expiration || '') || a.item_name.localeCompare(b.item_name));
-  $('bagTbl').innerHTML = '<tr><th>Where</th><th>Item</th><th>Lot</th><th>Expires</th><th class="n">Qty</th><th>Status</th></tr>' + (sorted.map(b => { const st = bstat(b.expiration); return '<tr><td>' + esc(b.location) + '</td><td' + (st[0] === 'bad' ? ' class="xred"' : '') + '>' + esc(b.item_name) + '</td><td>' + esc(b.lot || '') + '</td><td>' + esc(b.expiration || '') + '</td><td class="n">' + b.qty + '</td><td><span class="tag" style="' + (st[0] === 'bad' ? 'background:var(--badbg);color:var(--swap)' : st[0] === 'warn' ? 'background:var(--warnbg);color:var(--warn)' : 'background:var(--bg);color:var(--used)') + '">' + st[1] + '</span></td></tr>'; }).join('') || '<tr><td class="muted">No batches yet</td></tr>');
+  $('bagTbl').innerHTML = '<tr><th>Where</th><th>Item</th><th>Lot</th><th>Expires</th><th class="n">Qty</th><th class="n">Par</th><th>Status</th></tr>' + (sorted.map(b => { const st = bstat(b.expiration); return '<tr><td>' + esc(bagLabel(b.location)) + '</td><td' + (st[0] === 'bad' ? ' class="xred"' : '') + '>' + esc(b.item_name) + '</td><td>' + esc(b.lot || '') + '</td><td>' + esc(b.expiration || '') + '</td><td class="n"' + (parFor(b.location, b.item_name) != null && b.qty < parFor(b.location, b.item_name) ? ' style="color:#c62828;font-weight:800"' : '') + '>' + b.qty + '</td><td class="n">' + (parFor(b.location, b.item_name) == null ? '' : parFor(b.location, b.item_name)) + '</td><td><span class="tag" style="' + (st[0] === 'bad' ? 'background:var(--badbg);color:var(--swap)' : st[0] === 'w30' ? 'background:#ffe0b2;color:#a64500' : st[0] === 'warn' ? 'background:var(--warnbg);color:var(--warn)' : 'background:var(--bg);color:var(--used)') + '">' + st[1] + '</span></td></tr>'; }).join('') || '<tr><td class="muted">No batches yet</td></tr>');
 }
 
 function render() {
