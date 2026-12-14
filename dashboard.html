@@ -479,17 +479,15 @@ function colChart(cols, n1, n2) {
 }
 let BATCHES = [], EXPB = [], EXPEV = [], PARLOC = new Map();
 function renderExpList() { const ev = {}; EXPEV.forEach(x => { if (!ev[x.batch_id]) ev[x.batch_id] = x; }); const t = $('expList'); if (!t) return; t.innerHTML = EXPB.length ? '<tr><th>Item</th><th>Lot</th><th class="n">Qty</th><th>Expired</th><th>Came from</th><th>Moved</th><th>By</th></tr>' + EXPB.slice().sort((a, b) => (a.item_name || '').localeCompare(b.item_name || '')).map(b => { const x = ev[b.id] || {}; return '<tr><td class="xred">' + esc(b.item_name) + '</td><td>' + esc(b.lot || '') + '</td><td class="n">' + b.qty + '</td><td>' + esc(b.expiration || '') + '</td><td><b>' + esc(x.from_loc ? bagLabel(x.from_loc) : 'unknown') + '</b></td><td>' + (x.at ? new Date(x.at).toLocaleDateString([], { month:'short', day:'numeric', year:'numeric' }) : '') + '</td><td>' + esc(x.call_number || '') + '</td></tr>'; }).join('') : '<tr><td class="muted">Nothing on the expired list.</td></tr>'; }
-function bagLabel(l) { l = String(l || ''); let m = /^(NORTH|SOUTH)(?:-(.+))?$/.exec(l); if (m) { const b = m[1].charAt(0) + m[1].slice(1).toLowerCase(); return b + ' ' + (!m[2] ? 'medication bag' : ({ AIRWAY: 'Red bag', ICU: 'IFT bag', HANDTEVY: 'Pedi bag', TRAUMA: 'Trauma bag', STRAPS: 'Balloon pump straps bag', STORE: 'stock room' }[m[2]] || m[2].toLowerCase())); } m = /^([A-Z]{2})-DRAWER(\d)$/.exec(l); if (m) return m[1] + ' drawer ' + m[2]; m = /^([A-Z]{2})-CABINET$/.exec(l); if (m) return m[1] + ' cabinet'; return l; }
+function bagLabel(l) { l = String(l || ''); let m = /^(NORTH|SOUTH)(?:-(.+))?$/.exec(l); if (m) { const b = m[1].charAt(0) + m[1].slice(1).toLowerCase(); return b + ' ' + (!m[2] ? 'medication bag' : ({ AIRWAY: 'Red bag', ICU: 'IFT bag', HANDTEVY: 'Pedi bag', TRAUMA: 'Trauma bag', STRAPS: 'Balloon pump straps bag', STORE: 'stock room' }[m[2]] || m[2].toLowerCase())); } m = /^([A-Z]{2})-DRAWER(\d)$/.exec(l); if (m) return m[1] + ' drawer ' + m[2]; m = /^([A-Z]{2})-CABINET$/.exec(l); if (m) return m[1] + ' cabinet'; if (l === 'CLOSET') return 'Closet'; if (typeof SVC_NAME !== 'undefined' && SVC_NAME[l]) return SVC_NAME[l]; return l; }
 function callSign() { let c = ''; try { c = sessionStorage.getItem('callsign') || ''; } catch (e) {} if (!c) c = (window.prompt('Enter your call number to make this change:') || '').trim(); return c; }
 async function expireAct(btn) {
   const item = btn.dataset.item, loc = btn.dataset.loc, act = btn.dataset.act;
   const msg = (act === 'move' ? 'Move to the Expired list' : 'Remove (void)') + ': ' + item + '\nFrom: ' + bagLabel(loc) + '\n\nThe expired units of this item in this location. This is logged with where it came from.' + (act === 'remove' ? ' Removed stock stays in the history.' : '') + '\n\nContinue?';
   if (!window.confirm(msg)) return;
-  const call = callSign(); if (!call) return;
   btn.disabled = true;
-  const r = await sb.rpc('expire_stock', { p_call: call, p_item: item, p_loc: loc, p_action: act, p_reason: act === 'move' ? 'Expired - moved to expired list' : 'Expired - removed' });
+  const r = await sb.rpc('expire_stock_dash', { p_item: item, p_loc: loc, p_action: act, p_reason: act === 'move' ? 'Expired - moved to expired list' : 'Expired - removed' });
   if (r.error) { btn.disabled = false; window.alert(r.error.message); return; }
-  try { sessionStorage.setItem('callsign', call); } catch (e) {}
   window.alert((act === 'move' ? 'Moved ' : 'Removed ') + r.data.units + ' unit(s) of ' + item + ' from ' + bagLabel(loc) + '.');
   load();
 }
