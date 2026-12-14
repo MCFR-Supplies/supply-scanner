@@ -166,6 +166,7 @@
       <div id="runRow" class="hidden" style="margin-bottom:10px"><div style="font-weight:800;margin-bottom:6px">Reason for these scans (applies to every scan until you change it)</div><div class="row" id="runBtns"></div></div>
       <input type="text" id="scanInput" class="big" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ready to scan">
       <div class="err" id="scanErr"></div>
+      <div style="margin-top:10px"><button class="light" id="noBarcode" style="font-size:18px;padding:12px 16px">No barcode? Search and add by hand</button></div>
     </div>
 
     <div id="banner" class="hidden"></div>
@@ -313,7 +314,7 @@ function invRestore() {   // pick up the count in progress after an update / rel
 }
 function invDraftClear() { try { localStorage.removeItem('invDraft'); } catch (e) {} }
 let inv = new Map();       // inventory mode: item name -> { qty, exp, expired, soon }
-let invPick = false;
+let invPick = false, handPick = false, chgPick = false, forceItem = null, itemOk = false;
 let items = LS.get('items', []);
 let codes = LS.get('codes', []);   // manufacturer barcodes: { code, item_name, manufacturer }
 let aircraft = LS.get('aircraft', ['RR', 'FK', 'LK']);
@@ -579,7 +580,8 @@ async function onScan(rawIn, boxExp) {
     beep('ok'); return;
   }
   const p = parseGS1(raw);
-  const item = index.get(String(p.gtin || raw).replace(/^0+/, ''));
+  const item = forceItem || index.get(String(p.gtin || raw).replace(/^0+/, ''));
+  forceItem = null; itemOk = false;
   if (!item) { openLearn(raw); return; }
   boxPrompt = null;
   if (!p.expiry && !boxExp && (mode === 'on' || mode === 'off')) {
@@ -673,6 +675,66 @@ function runningTotal(item) {
   if (!n) return '';
   return '<div style="font-size:20px;font-weight:800;margin-top:8px">' + esc(lbl) + ': <span style="font-size:56px;line-height:1;vertical-align:middle">' + n + '</span></div>';
 }
+function checkRow(item) {
+  if (!user || itemOk || !lastRaw || mode === 'kit' || !(mode === 'on' || mode === 'off' || mode === 'inv')) return '';
+  if (mode !== 'inv' && !lastScanId) return '';
+  return '<div id="chkRow" style="margin-top:10px"><button class="danger" id="itemChg" style="font-size:18px;padding:12px 18px">Not this item</button></div>';
+}
+function openHandPick() {
+  handPick = true; $('modalTitle').textContent = 'No barcode. Which item?'; $('learnRawRow').classList.add('hidden'); $('learnNew').classList.add('hidden'); $('learnWarn').classList.add('hidden');
+  $('learnSearch').value = ''; renderLearn(''); $('modal').classList.remove('hidden'); setTimeout(() => $('learnSearch').focus(), 50);
+}
+function parseHandDate(v) {
+  v = String(v || '').trim(); if (!v) return null;
+  let m = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/.exec(v); if (m) return m[1] + '-' + String(m[2]).padStart(2, '0') + (m[3] ? '-' + String(m[3]).padStart(2, '0') : '');
+  m = /^(\d{1,2})[\/-](\d{4}|\d{2})$/.exec(v); if (m) return (m[2].length === 2 ? '20' + m[2] : m[2]) + '-' + String(m[1]).padStart(2, '0');
+  m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4}|\d{2})$/.exec(v); if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + String(m[1]).padStart(2, '0') + '-' + String(m[2]).padStart(2, '0');
+  return undefined;
+}
+async function handAdd(name) {
+  const it = items.find(i => i.name === name); closeLearn(); if (!it || !user) return;
+  const qty = Math.round(+window.prompt(name + '\n\nHow many? (1 to 500)', '1'));
+  if (!(qty >= 1 && qty <= 500)) { $('scanErr').textContent = 'Nothing added. Enter a number from 1 to 500.'; return; }
+  const d = window.prompt('Expiration date, like 06/2027 or 2027-06 (leave blank to use the date on file):', '');
+  if (d === null) return;
+  let ex = parseHandDate(d); if (ex === undefined) { $('scanErr').textContent = 'Nothing added. Could not read that date. Use month and year, like 06/2027.'; return; }
+  if (!ex) ex = lastBoxExp[it.name] || (it.earliest_expiration ? String(it.earliest_expiration).slice(0, 10) : null);
+  if (!ex) { $('scanErr').textContent = 'Nothing added. This item needs an expiration date. Try again and enter month and year, like 06/2027.'; return; }
+  const before = lastScanId; forceItem = it;
+  await onScan('MANUAL-' + Date.now(), ex);
+  itemOk = true; const r = $('chkRow'); if (r) r.remove();
+  if (lastScanId !== before && qty > 1) addQty(qty);
+  $('scanInput').focus();
+}
+function openChgPick() {
+  chgPick = true; $('modalTitle').textContent = 'Which item did you actually scan?'; $('learnRawRow').classList.add('hidden'); $('learnNew').classList.add('hidden'); $('learnWarn').classList.add('hidden');
+  $('learnSearch').value = ''; renderLearn(''); $('modal').classList.remove('hidden'); setTimeout(() => $('learnSearch').focus(), 50);
+}
+function changeItemTo(name) {
+  const it = items.find(i => i.name === name); if (!it || !lastRaw) { closeLearn(); return; }
+  const raw = lastRaw, old = lastItem, lead = scans.find(x => x.id === lastScanId), box = lead && lead.boxDate ? lead.boxDate : null, wasInv = mode === 'inv';
+  closeLearn();
+  if (it.name === (old && old.name)) { itemOk = true; return; }
+  if (wasInv) {
+    const r = inv.get(old.name), pp = parseGS1(raw), st0 = statusFor(pp.expiry || null);
+    if (r) { r.qty--; if (st0 === 'expired' && r.expired > 0) r.expired--; else if (st0 === 'expiring_30' && r.soon > 0) r.soon--; if (r.qty <= 0) inv.delete(old.name); }
+    renderInv();
+  } else if (lead) grpMembers(lastScanId).slice().reverse().forEach(x => delScan1(x.name, x.id));
+  forceItem = it;
+  onScan(raw, box).then(() => offerRelink(raw, old, it));
+}
+async function offerRelink(raw, old, it) {
+  if (!old || !it || old.name === it.name || !user) return;
+  const pp = parseGS1(raw), key = pp.gtin || raw;
+  if (!codes.some(c => normKey(c.code) === normKey(key))) return;
+  if (!window.confirm('Use this barcode for:\n\n' + it.name + '\n\nfrom now on? It is currently set to "' + old.name + '".\n\nOK = fix the barcode for everyone.\nCancel = only this scan was changed.')) return;
+  if (!sb || !navigator.onLine) { window.alert('Fixing the barcode needs a connection. Only this scan was changed.'); return; }
+  let r = await sb.rpc('unlink_barcode', { p_call: user.call, p_code: key });
+  if (r.error) { window.alert('Barcode not changed: ' + r.error.message + '\nOnly this scan was changed.'); return; }
+  r = await sb.rpc('link_barcode', { p_call: user.call, p_item: it.name, p_code: key, p_manufacturer: null });
+  if (r.error) { window.alert('Barcode not re-linked: ' + r.error.message); }
+  codes = codes.filter(c => normKey(c.code) !== normKey(key)); if (!r.error) codes.push({ code: key, item_name: it.name, manufacturer: null }); LS.set('codes', codes); buildIndex();
+}
 function showBanner(item, st, expiry, lot, askExpiry, action) {
   const b = $('banner');
   const REASON_TXT = { used:'LOGGED: USED ON PATIENT', expired_swap:'LOGGED: EXPIRED', damaged:'LOGGED: DAMAGED', returned:'LOGGED: RETURNED', missing:'LOGGED: MISSING' };
@@ -686,7 +748,7 @@ function showBanner(item, st, expiry, lot, askExpiry, action) {
   b.className = st;
   b.innerHTML =
     '<div class="flag">' + flag + '</div>' +
-    '<div class="name">' + esc(item.name) + '</div>' +
+    '<div class="name">' + esc(item.name) + '</div>' + checkRow(item) +
     (selAircraft ? '<div class="goesto"><span>' + dir + '</span> ' + esc(selAircraft) + '</div>' : '') +
     (expiry ? '<div class="exp">Expires ' + esc(expiry) + '</div>' : '') +
     runningTotal(item) +
@@ -1097,7 +1159,7 @@ async function addNewItem() {
   items.push({ name: r.data || name, sub_container: cat, par_level: par, barcode: null, earliest_expiration: null }); LS.set('items', items); buildIndex();
   learn(r.data || name);
 }
-function closeLearn() { $('modal').classList.add('hidden'); pendingRaw = null; invPick = false; $('modalTitle').textContent = 'New barcode. Which item is this?'; $('learnRawRow').classList.remove('hidden'); $('learnNew').classList.remove('hidden'); $('learnWarn').classList.remove('hidden'); $('scanInput').focus(); }
+function closeLearn() { $('modal').classList.add('hidden'); pendingRaw = null; invPick = false; handPick = false; chgPick = false; $('modalTitle').textContent = 'New barcode. Which item is this?'; $('learnRawRow').classList.remove('hidden'); $('learnNew').classList.remove('hidden'); $('learnWarn').classList.remove('hidden'); $('scanInput').focus(); }
 
 async function askManufacturer() {
   let mans = [];
@@ -1153,9 +1215,10 @@ function init() {
   $('acRow').onclick = e => { const bt = e.target.closest && e.target.closest('button'); if (bt && bt.dataset.open) { baseView = bt.dataset.open; renderAircraft(); resetIdle(); return; } if (bt && bt.dataset.back) { baseView = null; renderAircraft(); resetIdle(); return; } const t = bt && bt.dataset.t; if (t && mode === 'kit') { kitFrom = t; selAircraft = null; kitSel.clear(); if (kit) { kit = null; } if (swap) { swap = null; } renderAircraft(); renderKit(); resetIdle(); $('scanInput').focus(); return; }
     if (t) { if (t !== selAircraft && mode !== 'inv' && mode !== 'kit') { basket = new Map(); scans = []; $('banner').className = 'hidden'; } selAircraft = t; setBasketTitle(); renderBasket(); fetchOnboard(t).then(() => { if (mode === 'inv') renderInv(); }); renderAircraft(); renderKit(); invRestore(); resetIdle(); $('scanInput').focus(); } };
   $('learnSearch').oninput = e => renderLearn(e.target.value);
-  $('learnList').onclick = e => { const b = e.target.closest('button'); if (b) { if (invPick) invHand(b.dataset.n); else learn(b.dataset.n); } };
+  $('learnList').onclick = e => { const b = e.target.closest('button'); if (b) { if (handPick) handAdd(b.dataset.n); else if (chgPick) changeItemTo(b.dataset.n); else if (invPick) invHand(b.dataset.n); else learn(b.dataset.n); } };
   $('learnCancel').onclick = closeLearn; $('learnNew').onclick = addNewItem;
   $('invHand').onclick = () => { resetIdle(); openInvPick(); };
+  $('noBarcode').onclick = () => { resetIdle(); if (!user) { $('scanErr').textContent = 'Sign in first.'; return; } if (mode === 'inv') openInvPick(); else openHandPick(); };
   $('kitConfirm').onclick = () => { resetIdle(); kitMove(); }; $('kitNew').onclick = () => { resetIdle(); kitNew(); }; $('assetNew').onclick = () => { resetIdle(); assetNew(); };
   $('toRow').onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.to) return; resetIdle(); selAircraft = b.dataset.to; renderKit(); };
   $('kitInfo').onclick = e => {
@@ -1207,6 +1270,8 @@ function init() {
       }
       onScan(bp.raw, ym); $('scanInput').focus(); return;
     }
+    if (e.target.id === 'itemYes') { itemOk = true; const r = $('chkRow'); if (r) r.remove(); $('scanInput').focus(); return; }
+    if (e.target.id === 'itemChg') { openChgPick(); return; }
     if (e.target.id === 'unlinkBc') {
       const lead = scans.find(x => x.id === lastScanId); if (!lead) return;
       const p = parseGS1(lastRaw), key = p.gtin || lastRaw;
