@@ -36,9 +36,17 @@
   .ac.base.north { background:linear-gradient(rgba(20,32,43,.62),rgba(20,32,43,.62)), url(images-5.jpeg) center/cover; }
   .ac.base.south { background:linear-gradient(rgba(20,32,43,.62),rgba(20,32,43,.62)), url(images-4.jpeg) center/cover; }
   .ac.base.store { background:#1b3b5a; color:#fff; min-height:110px; border:4px solid transparent; }
+  .ac.base.store.bg-medication { background:linear-gradient(135deg,#ff6f61,#ff9e4a); }
+  .ac.base.store.bg-airway { background:linear-gradient(135deg,#0aa6a6,#4fd1c5); }
+  .ac.base.store.bg-icu { background:linear-gradient(135deg,#0b6fb8,#2bb3e0); }
+  .ac.base.store.bg-handtevy { background:linear-gradient(135deg,#3a9d3a,#a6d84a); }
+  .ac.base.store.bg-trauma { background:linear-gradient(135deg,#d63a6a,#ff7a59); }
+  .ac.base.store.bg-straps { background:linear-gradient(135deg,#e0a526,#ffcf5a); }
+  .ac.base.store[class*=bg-] { text-shadow:0 2px 5px rgba(0,0,0,.55); }
   .ac.base.store.on { border-color:#ffd54a; }
   .ac.base.north.on, .ac.base.south.on { border-color:#ffd54a; }
   .ac.pic { background:linear-gradient(rgba(20,32,43,.62),rgba(20,32,43,.62)), url(trauma-star.jpg) center/cover; color:#fff; min-height:110px; font-size:40px; letter-spacing:.05em; text-shadow:0 2px 6px rgba(0,0,0,.8); border:4px solid transparent; }
+  .basechip { display:inline-block; vertical-align:middle; margin-left:16px; padding:6px 16px; border-radius:8px; font-size:30px; font-weight:900; letter-spacing:.06em; background:#ffd54a; color:#14202b; text-shadow:none; pointer-events:none; }
   .svc { display:inline-block; vertical-align:middle; margin-left:16px; padding:6px 12px; border-radius:20px; font-size:18px; font-weight:800; letter-spacing:.04em; text-shadow:none; pointer-events:none; border:2px solid #fff; }
   .svc.ok { background:#1e8e3e; color:#fff; }
   .svc.oos { background:#c62828; color:#fff; }
@@ -149,7 +157,7 @@
       <label id="acLabel">Which aircraft are these items going to?</label>
       <div class="row" id="acRow"></div>
       <div style="height:12px"></div>
-      <label for="mission">Mission number (optional)</label>
+      <label for="mission">Mission / OCA number (optional)</label>
       <input type="text" id="mission" autocomplete="off" placeholder="Leave blank if none">
     </div>
 
@@ -319,7 +327,7 @@ let onboard = new Map(), onboardLoc = null;   // items aboard the selected aircr
 let closet = new Map();      // item name -> units left in the closet (from the last closet count)
 let lastScanId = null, lastScanAction = null;
 let runReason = 'used';       // reason applied to each REMOVE scan
-const AC_NAME = { RR:'Romeo Romeo', FK:'Fox Kilo', LK:'Lima Kilo', NORTH:'North', SOUTH:'South', 'NORTH-STORE':'North Stock Room', 'SOUTH-STORE':'South Stock Room', 'NORTH-AIRWAY':'North Airway Bag', 'NORTH-ICU':'North ICU Bag', 'NORTH-HANDTEVY':'North Handtevy Bag', 'SOUTH-AIRWAY':'South Airway Bag', 'SOUTH-ICU':'South ICU Bag', 'SOUTH-HANDTEVY':'South Handtevy Bag', 'SOUTH-TRAUMA':'South Trauma Bag', 'FK-DRAWER1':'Fox Kilo Drawer 1 (Upper)', 'FK-DRAWER2':'Fox Kilo Drawer 2 (Middle)', 'FK-DRAWER3':'Fox Kilo Drawer 3 (Lower)', 'LK-DRAWER1':'Lima Kilo Drawer 1 (Upper)', 'LK-DRAWER2':'Lima Kilo Drawer 2 (Middle)', 'LK-DRAWER3':'Lima Kilo Drawer 3 (Lower)', 'RR-DRAWER1':'Romeo Romeo Drawer 1 (Upper)', 'RR-DRAWER2':'Romeo Romeo Drawer 2 (Middle)', 'RR-DRAWER3':'Romeo Romeo Drawer 3 (Lower)' };
+const AC_NAME = { 'NORTH-STRAPS':'North Balloon Pump Straps', 'SOUTH-STRAPS':'South Balloon Pump Straps', 'NORTH-TRAUMA':'North Trauma Bag', RR:'Romeo Romeo', FK:'Fox Kilo', LK:'Lima Kilo', NORTH:'North', SOUTH:'South', 'NORTH-STORE':'North Stock Room', 'SOUTH-STORE':'South Stock Room', 'NORTH-AIRWAY':'North Airway Bag', 'NORTH-ICU':'North ICU Bag', 'NORTH-HANDTEVY':'North Handtevy Bag', 'SOUTH-AIRWAY':'South Airway Bag', 'SOUTH-ICU':'South ICU Bag', 'SOUTH-HANDTEVY':'South Handtevy Bag', 'SOUTH-TRAUMA':'South Trauma Bag', 'FK-DRAWER1':'Fox Kilo Drawer 1 (Upper)', 'FK-DRAWER2':'Fox Kilo Drawer 2 (Middle)', 'FK-DRAWER3':'Fox Kilo Drawer 3 (Lower)', 'LK-DRAWER1':'Lima Kilo Drawer 1 (Upper)', 'LK-DRAWER2':'Lima Kilo Drawer 2 (Middle)', 'LK-DRAWER3':'Lima Kilo Drawer 3 (Lower)', 'RR-DRAWER1':'Romeo Romeo Drawer 1 (Upper)', 'RR-DRAWER2':'Romeo Romeo Drawer 2 (Middle)', 'RR-DRAWER3':'Romeo Romeo Drawer 3 (Lower)' };
 const REASONS = [['used','Used on patient'],['expired_swap','Expired'],['damaged','Damaged'],['returned','Returned'],['missing','Missing']];
 let scans = [];               // one entry per scan: { id, name }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -374,6 +382,7 @@ async function loadData() {
     if (!b.error && b.data) { svcOut = {}; b.data.forEach(r => { if (r.in_service === false) svcOut[r.tail] = 1; }); LS.set('svcOut', svcOut); }
     if (b.error) loadErr += (loadErr ? ' | ' : '') + 'aircraft: ' + (b.error.message || b.error.code || 'error');
     else if (b.data && b.data.length) { aircraft = b.data.map(r => r.tail); LS.set('aircraft', aircraft); }
+    try { const ba = await sb.from('base_assignment').select('base,aircraft'); if (!ba.error && ba.data) { baseAsg = {}; ba.data.forEach(x => baseAsg[x.base] = x.aircraft); LS.set('baseAsg', baseAsg); } } catch (e) {}
     const cb = await sb.from('item_barcodes').select('code,item_name,manufacturer').eq('active', true).limit(5000);
     if (cb.error) loadErr += (loadErr ? ' | ' : '') + 'barcode list: ' + (cb.error.message || cb.error.code || 'error');
     else if (cb.data) {
@@ -388,30 +397,32 @@ async function loadData() {
   buildIndex(); renderAircraft(); status();
 }
 let loadErr = '';
-const TS_NAME = { RR:'Trauma Star 1 \u00b7 South', FK:'Trauma Star 2 \u00b7 North', LK:'Trauma Star 3' };
+const baseOf = t => Object.keys(baseAsg).filter(b => baseAsg[b] === t).map(b => b.toUpperCase())[0] || '';
+const TS_NAME = { RR:'Trauma Star 1', FK:'Trauma Star 2', LK:'Trauma Star 3' };
 let svcOut = LS.get('svcOut', {});   // aircraft that are out of service
 
+const BAGIMG = t => { const b = t.indexOf('SOUTH') === 0 ? 'south' : 'north', x = (t.split('-')[1] || '').toLowerCase(); return b + '-' + ({ '': 'medication', airway: 'airway', icu: 'icu', handtevy: 'handtevy', trauma: 'trauma', straps: 'straps' }[x] || 'medication') + '.png?v=d'; };
 const SUBLOC_ICON = { STORE:'&#128451;', AIRWAY:'&#129786;', ICU:'&#128137;', HANDTEVY:'&#128118;', TRAUMA:'&#129657;', DRAWER1:'&#128452;', DRAWER2:'&#128452;', DRAWER3:'&#128452;' };
 let baseView = null;   // which base's bags screen is open (NORTH / SOUTH), or null
 function renderAircraft() {
   const BASES = ['NORTH', 'SOUTH'], isSub = t => /^(NORTH|SOUTH|FK|LK|RR)-/.test(t);
   const tails = aircraft.filter(t => BASES.indexOf(t) < 0 && !isSub(t));
   const baseLocs = [];
-  BASES.forEach(b => ['', '-AIRWAY', '-ICU', '-HANDTEVY', '-TRAUMA', '-STORE'].forEach(x => { if (aircraft.indexOf(b + x) >= 0) baseLocs.push(b + x); }));
+  BASES.forEach(b => ['', '-AIRWAY', '-ICU', '-HANDTEVY', '-TRAUMA', '-STRAPS', '-STORE'].forEach(x => { if (aircraft.indexOf(b + x) >= 0) baseLocs.push(b + x); }));
   const locs = tails.concat(mode === 'kit' ? baseLocs.filter(t => BASES.indexOf(t) >= 0) : baseLocs, mode === 'inv' || mode === 'kit' ? ['CLOSET'] : []);
   const cur = mode === 'kit' ? (kit ? kit.location : kitFrom) : selAircraft;
   const btn = t => {
     const sub = isSub(t);
-    const cls = sub ? ' base store' : (t !== 'CLOSET' && BASES.indexOf(t) < 0 ? ' pic' : ' base' + (t === 'NORTH' ? ' north' : t === 'SOUTH' ? ' south' : ''));
-    const inner = BASES.indexOf(t) >= 0 ? '<img src="' + (t === 'SOUTH' ? 'south-icon.png?v=c' : 'north-icon.png?v=c') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + esc(t)
-      : sub ? '<span style="font-size:44px;vertical-align:middle;margin-right:10px;pointer-events:none">' + (SUBLOC_ICON[t.split('-')[1]] || '') + '</span>' + esc(AC_NAME[t] || t)
-      : (t === 'CLOSET' ? esc(t) : esc(t) + (TS_NAME[t] ? '<span style="font-size:20px;font-weight:700;margin-left:14px;pointer-events:none">' + TS_NAME[t] + '</span>' : '') + '<span class="svc ' + (svcOut[t] ? 'oos' : 'ok') + '">' + (svcOut[t] ? 'OUT OF SERVICE' : 'IN SERVICE') + '</span>');
+    const cls = sub ? ' base store bg-' + ({ '': 'medication', AIRWAY: 'airway', ICU: 'icu', HANDTEVY: 'handtevy', TRAUMA: 'trauma', STRAPS: 'straps' }[t.split('-')[1] || ''] || 'medication') : (t !== 'CLOSET' && BASES.indexOf(t) < 0 ? ' pic' : ' base' + (t === 'NORTH' ? ' north' : t === 'SOUTH' ? ' south' : ''));
+    const inner = BASES.indexOf(t) >= 0 ? '<img src="' + (t === 'SOUTH' ? 'south-medication.png?v=d' : 'north-medication.png?v=d') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + esc(t)
+      : sub ? (/^(NORTH|SOUTH)-/.test(t) && !/-STORE$/.test(t) ? '<img src="' + BAGIMG(t) + '" alt="" style="height:84px;vertical-align:middle;margin-right:12px;pointer-events:none">' : '<span style="font-size:44px;vertical-align:middle;margin-right:10px;pointer-events:none">' + (SUBLOC_ICON[t.split('-')[1]] || '') + '</span>') + esc(AC_NAME[t] || t)
+      : (t === 'CLOSET' ? esc(t) : esc(t) + (TS_NAME[t] ? '<span style="font-size:20px;font-weight:700;margin-left:14px;pointer-events:none">' + TS_NAME[t] + '</span>' : '') + (baseOf(t) ? '<span class="basechip">' + baseOf(t) + '</span>' : '') + '<span class="svc ' + (svcOut[t] ? 'oos' : 'ok') + '">' + (svcOut[t] ? 'OUT OF SERVICE' : 'IN SERVICE') + '</span>');
     return '<button class="ac' + cls + (t === cur ? ' on' : '') + '" data-t="' + esc(t) + '" style="flex:none">' + inner + '</button>';
   };
-  const entry = b => '<button class="ac base ' + b.toLowerCase() + (cur && (cur === b || cur.indexOf(b + '-') === 0) ? ' on' : '') + '" data-open="' + b + '" style="flex:1"><img src="' + (b === 'SOUTH' ? 'south-icon.png?v=c' : 'north-icon.png?v=c') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + b + '</button>';
+  const entry = b => '<button class="ac base ' + b.toLowerCase() + (cur && (cur === b || cur.indexOf(b + '-') === 0) ? ' on' : '') + '" data-open="' + b + '" style="flex:1"><img src="' + (b === 'SOUTH' ? 'south-medication.png?v=d' : 'north-medication.png?v=d') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + b + '</button>';
   const flat = h => h.replace(/style="flex:none"/g, 'style="flex:1"');
   if (mode !== 'kit' && baseView) {
-    const bagBtn = t => t === baseView ? '<button class="ac base store' + (t === cur ? ' on' : '') + '" data-t="' + t + '" style="flex:none"><span style="font-size:44px;vertical-align:middle;margin-right:10px;pointer-events:none">&#129520;</span>Medication bag</button>' : btn(t);
+    const bagBtn = t => t === baseView ? '<button class="ac base store bg-medication' + (t === cur ? ' on' : '') + '" data-t="' + t + '" style="flex:none"><img src="' + BAGIMG(t) + '" alt="" style="height:84px;vertical-align:middle;margin-right:12px;pointer-events:none">Medication bag</button>' : btn(t);
     $('acRow').innerHTML = '<button class="light" data-back="1" style="flex-basis:100%;font-size:26px;padding:18px">&larr; Back to Aircraft / North / South</button>' +
       '<div style="flex-basis:100%;font-size:30px;font-weight:800;margin:6px 0">' + baseView + ' bags</div>' +
       '<div style="flex-basis:100%;display:flex;flex-direction:column;gap:8px">' + locs.filter(t => t === baseView || t.indexOf(baseView + '-') === 0).map(bagBtn).join('') + '</div>';
@@ -785,7 +796,7 @@ function locBtns(cls) {
   const tails = aircraft.filter(t => BASES.indexOf(t) < 0 && !/^(NORTH|SOUTH)-/.test(t)), bases = aircraft.filter(t => BASES.indexOf(t) >= 0);
   return tails.concat(bases, ['CLOSET']).map(t => '<button class="' + cls + '" data-from="' + esc(t) + '">' + esc(AC_NAME[t] || t) + '</button>').join('');
 }
-let kitList = null, kitSets = [], baseAsg = {}, kitSel = new Set();
+let kitList = null, kitSets = [], baseAsg = LS.get('baseAsg', {}), kitSel = new Set();
 async function loadKitList() {
   if (kitList || !sb) return;
   try { const r = await sb.from('kits').select('name,barcode,location,base').order('base').order('name'); kitList = r.data || [];

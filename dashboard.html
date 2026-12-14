@@ -17,8 +17,8 @@
   body { margin:0; font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
   header { background:var(--brand); color:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; }
   @media (prefers-color-scheme: dark) { header { color:#0b1218; } }
-  .logo { height:54px; width:auto; border-radius:8px; border:1px solid rgba(255,255,255,.35); }
-  header h1 { margin:0; font-size:19px; flex:1; }
+  .logo { height:54px; width:auto; border-radius:12px; }
+  header h1 { margin:0; font-size:22px; flex:1; text-align:center; }
   main { max-width:1100px; margin:0 auto; padding:16px; }
   button, select, input { font:inherit; }
   button { font-size:18px; font-weight:600; border:0; border-radius:10px; padding:14px 22px; min-height:52px; background:var(--brand); color:#fff; cursor:pointer; }
@@ -57,7 +57,7 @@
 </style>
 </head>
 <body>
-<header><img class="logo" src="trauma-star.jpg" alt="Trauma Star"><h1>Trauma Star Supply Dashboard</h1><span id="who"></span><button class="ghost hidden" id="out">Sign out</button></header>
+<header><img class="logo" src="fire-engine.png" alt="Fire engine"><img class="logo" src="fire-rescue.png" alt="Fire rescue"><h1>Trauma Star Supply Dashboard</h1><span id="who"></span><button class="ghost hidden" id="out">Sign out</button></header>
 <main>
 
 <section id="vCfg" class="card hidden">
@@ -88,16 +88,29 @@
   </div>
   <div class="err" id="dashErr"></div>
 
+  <div style="display:flex;gap:10px;margin:10px 0"><button id="graphBtn" style="flex:1;font-size:20px;padding:16px;font-weight:800">&#128202; Show everything in graphs</button></div>
+  <div class="card hidden" id="graphCard"><h2>Supplies in graphs</h2>
+    <div id="graphTabs" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div><div id="graphOut"></div>
+    <p class="muted" style="font-size:13px">Built from the lots on record. Locations with a count but no lots recorded are not in these graphs.</p></div>
+
+  <div class="card" id="srchCard"><h2>Search supplies</h2>
+    <div style="display:flex;gap:8px;margin-bottom:8px"><button class="ghost" id="srchSup" style="flex:1;padding:8px;font-size:15px;font-weight:800">Supplies</button><button class="ghost" id="srchOca" style="flex:1;padding:8px;font-size:15px;font-weight:800">OCA</button></div>
+    <input id="srchBox" type="search" placeholder="Type a supply name, lot number or location" autocomplete="off" style="width:100%;font-size:20px;padding:12px;box-sizing:border-box">
+    <div id="srchOut" style="margin-top:10px"></div>
+    <p class="muted" style="font-size:13px">Shows each lot with its expiration date, quantity, where it is, and its status. Items with a count but no lot recorded show the earliest expiration from the latest count.</p></div>
+
   <div class="card" id="svcCard"><h2>Aircraft status</h2>
     <div id="svcRow" style="display:flex;gap:10px;flex-wrap:wrap"></div>
     <div class="err" id="svcErr"></div>
+    <div id="asgBanner" style="margin:14px 0 8px;font-size:28px;font-weight:900;line-height:1.3"></div>
     <h3 style="margin:14px 0 6px">Which aircraft is on each base</h3>
     <div class="filters" id="asgRow"><div><label for="asgNorth">North base</label><select id="asgNorth"></select></div><div><label for="asgSouth">South base</label><select id="asgSouth"></select></div></div>
     <div class="err" id="asgMsg"></div>
     <p class="muted" style="font-size:13px">Tap an aircraft to switch it between in service and out of service. It saves right away, and an Undo link appears. The scanner shows the tag next to each aircraft.</p></div>
 
-  <div class="card" id="contCard"><h2>What is on an aircraft</h2>
-    <div class="filters"><div><label for="contSel">Aircraft</label><select id="contSel"></select></div></div>
+  <div class="card" id="contCard"><h2>Trauma Star contents</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px"><button class="ghost" id="jumpExp" style="flex:1;min-width:200px">Everything expiring in the next 90 days</button><button class="ghost" id="jumpPar" style="flex:1;min-width:200px">All supplies and par levels</button></div>
+    <div id="contBtns" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px"></div>
     <div id="contOut"></div>
     <p class="muted" style="font-size:13px">Shows the aircraft's three drawers and the bags on its base, from the latest count of each. Only aircraft in service are listed.</p></div>
 
@@ -121,7 +134,7 @@
     <div class="tiles" id="expTiles"></div><div id="expBands"></div><div class="muted" id="expNote" style="font-size:13px;margin-top:8px"></div></div>
 
   <div class="card"><h2>Restock: what is below par and how many to get back up</h2>
-    <div class="filters"><div><label for="restockLoc">Counted at</label><select id="restockLoc"></select></div><div style="flex:0 0 auto"><button class="ghost" id="printRestock">Print / save as PDF</button></div></div>
+    <div class="filters"><div><label for="restockLoc">Counted at</label><select id="restockLoc"></select></div><div style="flex:0 0 auto;align-self:end"><label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="showAllPar" style="width:auto"> Show every supply with its par, not just below par</label></div><div style="flex:0 0 auto"><button class="ghost" id="printRestock">Print / save as PDF</button></div></div>
     <div id="restock"></div></div>
 
   <div class="card"><h2>Below par (last closet count)</h2><div id="belowPar"></div></div>
@@ -183,7 +196,7 @@ $('loginForm').onsubmit = async ev => {
 };
 $('out').onclick = async () => { await sb.auth.signOut(); start(); };
 $('refresh').onclick = load;
-$('bagSel').onchange = renderBags; $('restockLoc').onchange = renderRestock; $('printRestock').onclick = () => window.print(); $('range').onchange = render; $('acSel').onchange = render;
+$('bagSel').onchange = renderBags; $('restockLoc').onchange = renderRestock; $('showAllPar').onchange = renderRestock; $('printRestock').onclick = () => window.print(); $('range').onchange = render; $('acSel').onchange = render;
 
 async function fetchAll(table, cols, order) {
   const out = []; const step = 1000;
@@ -198,7 +211,7 @@ async function fetchAll(table, cols, order) {
   return out;
 }
 
-const SVC_NAME = { RR:'Romeo Romeo (Trauma Star 1, South)', FK:'Fox Kilo (Trauma Star 2, North)', LK:'Lima Kilo (Trauma Star 3)' };
+const SVC_NAME = { RR:'Romeo Romeo (Trauma Star 1)', FK:'Fox Kilo (Trauma Star 2)', LK:'Lima Kilo (Trauma Star 3)' };
 function renderSvc(ac) {
   const list = ac.filter(a => SVC_NAME[a.tail]);
   $('svcRow').innerHTML = list.map(a => { const out = a.in_service === false; return '<button class="svcbtn" data-t="' + esc(a.tail) + '" data-out="' + (out ? 1 : 0) + '" style="flex:1;min-width:200px;padding:14px;font-size:18px;font-weight:800;color:#fff;background:' + (out ? '#c62828' : '#1e8e3e') + '">' + esc(SVC_NAME[a.tail]) + '<br><span style="font-size:14px">' + (out ? 'OUT OF SERVICE' : 'IN SERVICE') + ' (tap to change)</span></button>'; }).join('');
@@ -218,14 +231,15 @@ $('svcRow').onclick = e => {
 };
 
 
+let CONT = 'ALL', CONTLIVE = [];
 function renderContSel(ac) {
-  const sel = $('contSel'), cur = sel.value;
-  const live = ac.filter(a => SVC_NAME[a.tail] && a.in_service !== false);
-  sel.innerHTML = live.length ? live.map(a => '<option value="' + esc(a.tail) + '">' + esc(SVC_NAME[a.tail]) + '</option>').join('') : '<option value="">No aircraft in service</option>';
-  if (live.some(a => a.tail === cur)) sel.value = cur;
+  CONTLIVE = ac.filter(a => SVC_NAME[a.tail] && a.in_service !== false).map(a => a.tail);
+  if (CONT !== 'ALL' && CONTLIVE.indexOf(CONT) < 0) CONT = 'ALL';
   renderCont();
+  renderSearch();
+  if (!$('graphCard').classList.contains('hidden')) renderGraphs();
 }
-function contTable(title, loc) {
+function contTable(title, loc, rawTitle) {
   const lc = latestCount(loc);
   const bat = BATCHES.filter(x => x.location === loc);
   const exps = [];   // everything expired or expiring within 90 days
@@ -246,19 +260,91 @@ function contTable(title, loc) {
     body += '<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">All items in this location (' + rows.length + ')</summary><div class="muted" style="font-size:12px;margin:4px 0">Counted ' + esc(String(lc.at).slice(0, 16).replace('T', ' ')) + '</div><div class="scroll"><table><tr><th>Item</th><th>Qty</th><th>Earliest expiration</th></tr>' +
       rows.map(r => '<tr><td>' + esc(r.item_name) + '</td><td>' + (r.qty || 0) + '</td><td>' + esc(r.earliest_expiration || '') + '</td></tr>').join('') + '</table></div></details>';
   }
-  return '<details class="contBox" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px"><summary style="cursor:pointer;font-weight:800;font-size:17px">' + esc(title) + badge + '</summary><div style="margin-top:8px">' + body + '</div></details>';
+  return '<details class="contBox" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px"><summary style="cursor:pointer;font-weight:800;font-size:17px">' + (rawTitle ? title : esc(title)) + badge + '</summary><div style="margin-top:8px">' + body + '</div></details>';
 }
-function renderCont() {
-  const t = $('contSel').value; if (!t) { $('contOut').innerHTML = ''; return; }
+const BAG_ICON = { '': '&#129520;', '-AIRWAY': '&#129786;', '-ICU': '&#128137;', '-HANDTEVY': '&#128118;', '-TRAUMA': '&#129657;' };
+function contAircraft(t) {
   const asg = BASEASG.find(b => b.aircraft === t), base = asg ? asg.base : null;
-  let h = '<h3 style="margin:10px 0 0">' + esc(SVC_NAME[t] || t) + (base ? ' &middot; bags from ' + esc(base.charAt(0) + base.slice(1).toLowerCase()) : ' &middot; no base assigned') + '</h3>';
-  for (let n = 1; n <= 3; n++) h += contTable('Drawer ' + n + ['', ' (upper)', ' (middle)', ' (lower)'][n], t + '-DRAWER' + n);
-  if (base) [['', 'Medication bag'], ['-AIRWAY', 'Airway bag'], ['-ICU', 'ICU bag'], ['-HANDTEVY', 'Handtevy bag'], ['-TRAUMA', 'Trauma bag']].forEach(x => { if (x[0] !== '-TRAUMA' || COUNTS.some(c => c.location === base + x[0])) h += contTable(x[1], base + x[0]); });
-  $('contOut').innerHTML = h;
+  let h = '<div style="margin-top:18px;padding-top:6px;border-top:3px solid var(--line)"><div style="font-size:26px;font-weight:900">' + (base ? '<img src="' + base.toLowerCase() + '-medication.png" alt="" style="height:52px;vertical-align:middle;margin-right:8px"><span style="background:#ffd54a;color:#14202b;padding:2px 12px;border-radius:8px;margin-right:10px">' + base + '</span>' : '') + esc(SVC_NAME[t] || t) + '</div>';
+  for (let n = 1; n <= 3; n++) h += contTable('&#128452; Drawer ' + n + ['', ' (upper)', ' (middle)', ' (lower)'][n], t + '-DRAWER' + n, true);
+  if (base) [['', 'Medication bag'], ['-AIRWAY', 'Airway bag'], ['-ICU', 'ICU bag'], ['-HANDTEVY', 'Handtevy bag'], ['-TRAUMA', 'Trauma bag'], ['-STRAPS', 'Balloon pump straps']].forEach(x => { if (x[0] !== '-TRAUMA' || COUNTS.some(c => c.location === base + x[0]) || BATCHES.some(c => c.location === base + x[0])) h += contTable('<img src="' + base.toLowerCase() + '-' + ({ '': 'medication', '-AIRWAY': 'airway', '-ICU': 'icu', '-HANDTEVY': 'handtevy', '-TRAUMA': 'trauma', '-STRAPS': 'straps' }[x[0]]) + '.png" alt="" style="height:48px;vertical-align:middle;margin-right:8px">' + x[1], base + x[0], true); });
+  else h += '<div class="muted" style="margin-top:8px">No base assigned, so no bags to show.</div>';
+  return h + '</div>';
 }
-$('contSel').onchange = renderCont;
+
+/* ---------- Supply search ---------- */
+let SRCH_OCA = false;
+function setSrchMode(oca) { SRCH_OCA = oca; $('srchBox').placeholder = oca ? 'Type an OCA / mission number' : 'Type a supply name, lot number or location'; $('srchOca').style.background = oca ? '' : '#e8eef3'; $('srchOca').style.color = oca ? '' : '#14202b'; $('srchSup').style.background = oca ? '#e8eef3' : ''; $('srchSup').style.color = oca ? '#14202b' : ''; renderSearch(); }
+$('srchSup').onclick = () => setSrchMode(false); $('srchOca').onclick = () => setSrchMode(true);
+$('srchOca').style.background = '#e8eef3'; $('srchOca').style.color = '#14202b';
+function renderOca(q, out) {
+  const rows = LOG.filter(r => r.mission_number && String(r.mission_number).toLowerCase().indexOf(q) >= 0).sort((a, b) => String(b.scanned_at).localeCompare(String(a.scanned_at)));
+  if (!rows.length) { out.innerHTML = '<div class="muted">No scans are recorded under an OCA matching "' + esc(q) + '". Scans only carry an OCA when it was typed into the Mission / OCA box at scan time.</div>'; return; }
+  const col = k => k === 'bad' ? '#c62828' : k === 'warn' ? '#b26a00' : k === 'ok' ? '#1e8e3e' : '#666';
+  out.innerHTML = '<div class="muted" style="margin-bottom:4px">' + rows.length + ' scan' + (rows.length === 1 ? '' : 's') + '</div><div class="scroll"><table><tr><th>OCA</th><th>When</th><th>Item</th><th>Lot</th><th>Expires</th><th>Status</th><th>Aircraft</th><th>Who</th></tr>' + rows.slice(0, 300).map(r => { const st = r.expiration_date ? bstat(r.expiration_date) : ['none', 'No date']; return '<tr><td>' + esc(r.mission_number) + '</td><td>' + new Date(r.scanned_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '</td><td>' + esc(r.item_name || '') + '</td><td>' + esc(r.lot || '') + '</td><td>' + esc(r.expiration_date || '') + '</td><td><b style="color:' + col(st[0]) + '">' + esc(st[1]) + '</b></td><td>' + esc(r.aircraft || '') + '</td><td>' + esc(STAFF[r.call_number] || r.call_number || '') + '</td></tr>'; }).join('') + '</table></div>';
+}
+function renderSearch() {
+  const q = ($('srchBox').value || '').trim().toLowerCase(), out = $('srchOut');
+  if (SRCH_OCA) { if (q.length < 2) { out.innerHTML = '<div class="muted">Type at least two characters of the OCA.</div>'; return; } return renderOca(q, out); }
+  if (q.length < 2) { out.innerHTML = '<div class="muted">Type at least two letters.</div>'; return; }
+  const bagName = l => { const m = /^(NORTH|SOUTH)-(.+)$/.exec(l); if (m) return m[1].charAt(0) + m[1].slice(1).toLowerCase() + ' ' + ({ AIRWAY: 'airway bag', ICU: 'ICU bag', HANDTEVY: 'Handtevy bag', TRAUMA: 'trauma bag', STRAPS: 'balloon pump straps', STORE: 'stock room' }[m[2]] || m[2].toLowerCase()); const n = /^(FK|LK|RR)-DRAWER(\d)$/.exec(l); if (n) return (SVC_NAME[n[1]] || n[1]) + ' drawer ' + n[2]; return (l === 'NORTH' || l === 'SOUTH') ? l.charAt(0) + l.slice(1).toLowerCase() + ' medication bag' : (SVC_NAME[l] || locName(l)); };
+  const rows = [], haveBatch = new Set();
+  BATCHES.forEach(b => { const hay = ((b.item_name || '') + ' ' + (b.lot || '') + ' ' + (b.manufacturer || '') + ' ' + bagName(b.location)).toLowerCase(); if (hay.indexOf(q) < 0) return; haveBatch.add(b.location + '|' + b.item_name); const st = bstat(b.expiration); rows.push({ item: b.item_name, lot: b.lot || '', date: b.expiration || '', qty: b.qty || 0, loc: bagName(b.location), label: st[1], k: st[0] }); });
+  [...new Set(COUNTS.map(c => c.location))].forEach(loc => { const lc = latestCount(loc); if (!lc) return; lc.map.forEach(r => { if (haveBatch.has(loc + '|' + r.item_name) || !(r.qty > 0)) return; const hay = (r.item_name + ' ' + bagName(loc)).toLowerCase(); if (hay.indexOf(q) < 0) return; const st = r.earliest_expiration ? bstat(r.earliest_expiration) : ['none', 'No date']; rows.push({ item: r.item_name, lot: '', date: r.earliest_expiration || '', qty: r.qty || 0, loc: bagName(loc), label: st[1], k: st[0] }); }); });
+  rows.sort((a, b) => a.item.localeCompare(b.item) || (a.date || '9').localeCompare(b.date || '9'));
+  if (!rows.length) { out.innerHTML = '<div class="muted">No supplies match "' + esc(q) + '".</div>'; return; }
+  const col = k => k === 'bad' ? '#c62828' : k === 'warn' ? '#b26a00' : k === 'ok' ? '#1e8e3e' : '#666';
+  out.innerHTML = '<div class="muted" style="margin-bottom:4px">' + rows.length + ' result' + (rows.length === 1 ? '' : 's') + '</div><div class="scroll"><table><tr><th>Item</th><th>Lot</th><th>Expires</th><th>Status</th><th>Qty</th><th>Where</th></tr>' + rows.slice(0, 300).map(r => '<tr><td>' + esc(r.item) + '</td><td>' + esc(r.lot) + '</td><td>' + esc(r.date) + '</td><td><b style="color:' + col(r.k) + '">' + esc(r.label) + '</b></td><td>' + r.qty + '</td><td>' + esc(r.loc) + '</td></tr>').join('') + '</table></div>' + (rows.length > 300 ? '<div class="muted">Showing the first 300. Type more letters to narrow it down.</div>' : '');
+}
+$('srchBox').oninput = renderSearch;
+
+/* ---------- Graphs ---------- */
+const GCOL = { bad: '#c62828', w30: '#ef6c00', w60: '#f9a825', w90: '#fdd835', ok: '#2e9d4f', none: '#9aa5b1' };
+function gKey(exp) { const s = bstat(exp); return s[1] === 'EXPIRED' ? 'bad' : s[1] === '30 days' ? 'w30' : s[1] === '60 days' ? 'w60' : s[1] === '90 days' ? 'w90' : s[0] === 'none' ? 'none' : 'ok'; }
+const GLAB = { bad: 'Expired', w30: 'Within 30 days', w60: '31-60 days', w90: '61-90 days', ok: 'More than 90 days', none: 'No date' };
+function renderGraphs() {
+  const out = $('graphOut');
+  if (!BATCHES.length) { out.innerHTML = '<div class="muted">No lots on record yet.</div>'; return; }
+  const bagName = l => { const m = /^(NORTH|SOUTH)-(.+)$/.exec(l); if (m) return m[1].charAt(0) + m[1].slice(1).toLowerCase() + ' ' + ({ AIRWAY: 'airway', ICU: 'ICU', HANDTEVY: 'Handtevy', TRAUMA: 'trauma', STRAPS: 'straps', STORE: 'stock room' }[m[2]] || m[2].toLowerCase()); const n = /^(FK|LK|RR)-DRAWER(\d)$/.exec(l); if (n) return n[1] + ' drawer ' + n[2]; return (l === 'NORTH' || l === 'SOUTH') ? l.charAt(0) + l.slice(1).toLowerCase() + ' medication' : locName(l); };
+  const keys = ['bad', 'w30', 'w60', 'w90', 'ok', 'none'];
+  const tot = {}, byLoc = {}; keys.forEach(k => tot[k] = 0);
+  BATCHES.forEach(b => { const k = gKey(b.expiration), q = b.qty || 0; tot[k] += q; (byLoc[b.location] = byLoc[b.location] || { n: 0 }); byLoc[b.location][k] = (byLoc[b.location][k] || 0) + q; byLoc[b.location].n += q; });
+  const all = keys.reduce((a, k) => a + tot[k], 0) || 1;
+  const legend = '<div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0">' + keys.filter(k => tot[k] || k !== 'none').map(k => '<span style="font-size:14px"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:' + GCOL[k] + ';vertical-align:middle;margin-right:5px"></span>' + GLAB[k] + '</span>').join('') + '</div>';
+  const bar = (o, w) => '<div style="display:flex;height:26px;border-radius:6px;overflow:hidden;background:#eef1f4;width:' + w + '%">' + keys.map(k => o[k] ? '<div title="' + GLAB[k] + ': ' + o[k] + '" style="width:' + (o[k] / (o.n || all) * 100) + '%;background:' + GCOL[k] + '"></div>' : '').join('') + '</div>';
+  let hT = '<h3 style="margin:6px 0">Everything on hand: ' + all + ' units</h3>' + legend + '<div style="display:flex;height:34px;border-radius:8px;overflow:hidden">' + keys.map(k => tot[k] ? '<div title="' + GLAB[k] + ': ' + tot[k] + '" style="width:' + (tot[k] / all * 100) + '%;background:' + GCOL[k] + ';color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center">' + (tot[k] / all > .06 ? tot[k] : '') + '</div>' : '').join('') + '</div>';
+  hT += '<table style="margin-top:6px"><tr>' + keys.filter(k => tot[k]).map(k => '<td style="padding:2px 10px 2px 0;font-size:13px"><b style="color:' + GCOL[k] + '">' + tot[k] + '</b> ' + GLAB[k] + '</td>').join('') + '</tr></table>';
+  let hB = '', hE = '', hM = '';
+  const locs = Object.keys(byLoc).sort((a, b) => byLoc[b].n - byLoc[a].n), mx = Math.max.apply(null, locs.map(l => byLoc[l].n)) || 1;
+  hB += '<h3 style="margin:6px 0">Units on hand by location, colored by expiration</h3>' + locs.map(l => '<div style="display:flex;align-items:center;gap:10px;margin:6px 0"><div style="width:150px;font-size:14px;font-weight:700">' + esc(bagName(l)) + '</div><div style="flex:1">' + bar(Object.assign({}, byLoc[l], { n: byLoc[l].n }), byLoc[l].n / mx * 100) + '</div><div style="width:46px;text-align:right;font-weight:800">' + byLoc[l].n + '</div></div>').join('');
+  const need = locs.map(l => ({ l, v: (byLoc[l].bad || 0) + (byLoc[l].w30 || 0) + (byLoc[l].w60 || 0) + (byLoc[l].w90 || 0) })).filter(x => x.v).sort((a, b) => b.v - a.v), mv = need.length ? need[0].v : 1;
+  hE += '<h3 style="margin:6px 0">Expired or expiring in 90 days, by location</h3>' + (need.length ? need.map(x => '<div style="display:flex;align-items:center;gap:10px;margin:6px 0"><div style="width:150px;font-size:14px;font-weight:700">' + esc(bagName(x.l)) + '</div><div style="flex:1"><div style="height:22px;border-radius:5px;background:#c62828;width:' + (x.v / mv * 100) + '%"></div></div><div style="width:46px;text-align:right;font-weight:800">' + x.v + '</div></div>').join('') : '<div class="muted">Nothing expired or expiring within 90 days.</div>');
+  const mon = {}; BATCHES.forEach(b => { if (!b.expiration) return; const k = b.expiration.slice(0, 7); mon[k] = (mon[k] || 0) + (b.qty || 0); });
+  const ms = Object.keys(mon).sort().filter(k => k >= new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 7)).slice(0, 18), mm = Math.max.apply(null, ms.map(k => mon[k]).concat([1]));
+  hE += '<h3 style="margin:18px 0 6px">Units expiring each month</h3><div style="display:flex;align-items:flex-end;gap:4px;height:150px;border-bottom:2px solid #cfd6dd">' + ms.map(k => '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%"><div style="font-size:11px;font-weight:700">' + mon[k] + '</div><div style="width:100%;background:' + GCOL[gKey(k + '-28')] + ';height:' + (mon[k] / mm * 115) + 'px;border-radius:3px 3px 0 0"></div></div>').join('') + '</div><div style="display:flex;gap:4px">' + ms.map(k => '<div style="flex:1;text-align:center;font-size:10px">' + k.slice(2).replace('-', '/') + '</div>').join('') + '</div>';
+  const items = {}; BATCHES.forEach(b => { const it = items[b.item_name] = items[b.item_name] || { n: 0, soon: 0 }; it.n += b.qty || 0; const k = gKey(b.expiration); if (k !== 'ok' && k !== 'none') it.soon += b.qty || 0; });
+  const il = Object.keys(items).sort((a, b) => items[b].n - items[a].n).slice(0, 25), im = Math.max.apply(null, il.map(k => items[k].n).concat([1]));
+  hM += '<h3 style="margin:6px 0">Top supplies by units on hand (red = expired or expiring within 90 days)</h3>' + il.map(k => '<div style="display:flex;align-items:center;gap:10px;margin:5px 0"><div style="width:200px;font-size:13px;font-weight:700">' + esc(k) + '</div><div style="flex:1;display:flex"><div style="height:20px;background:' + GCOL.ok + ';width:' + ((items[k].n - items[k].soon) / im * 100) + '%"></div><div style="height:20px;background:#c62828;width:' + (items[k].soon / im * 100) + '%"></div></div><div style="width:46px;text-align:right;font-weight:800">' + items[k].n + '</div></div>').join('');
+  const sec = { totals: hT, bags: hB, exp: hE, items: hM };
+  $('graphTabs').innerHTML = [['totals', 'Totals'], ['bags', 'Bags'], ['exp', 'Expiries'], ['items', 'Supplies']].map(t => '<button class="gtab" data-g="' + t[0] + '" style="flex:1;min-width:110px;padding:12px;font-weight:800;' + (GTAB === t[0] ? '' : 'background:#e8eef3;color:#14202b') + '">' + t[1] + '</button>').join('');
+  out.innerHTML = sec[GTAB] || hT;
+}
+let GTAB = 'totals';
+$('graphTabs').onclick = e => { const b = e.target.closest && e.target.closest('button.gtab'); if (!b) return; GTAB = b.dataset.g; renderGraphs(); };
+$('graphBtn').onclick = () => { const c = $('graphCard'); const open = c.classList.toggle('hidden') === false; $('graphBtn').innerHTML = open ? '&#128202; Hide graphs' : '&#128202; Show everything in graphs'; if (open) { renderGraphs(); c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+function renderCont() {
+  const bt = [['ALL', 'All Trauma Star']].concat(CONTLIVE.map(t => [t, SVC_NAME[t]]));
+  $('contBtns').innerHTML = bt.map(x => '<button class="contbtn" data-t="' + x[0] + '" style="flex:1;min-width:150px;padding:14px;font-size:18px;font-weight:800;' + (CONT === x[0] ? '' : 'background:#e8eef3;color:#14202b') + '">' + esc(x[1]) + '</button>').join('');
+  if (!CONTLIVE.length) { $('contOut').innerHTML = '<div class="muted">No aircraft in service.</div>'; return; }
+  $('contOut').innerHTML = (CONT === 'ALL' ? CONTLIVE : [CONT]).map(contAircraft).join('');
+}
+$('jumpExp').onclick = () => { const h = [...document.querySelectorAll('h2')].find(x => x.textContent.indexOf('Expiring in the next 30') === 0); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+$('jumpPar').onclick = () => { $('showAllPar').checked = true; $('restockLoc').value = 'ALL'; renderRestock(); $('restock').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+$('contBtns').onclick = e => { const b = e.target.closest && e.target.closest('button.contbtn'); if (!b) return; CONT = b.dataset.t; renderCont(); };
+
 
 function renderAsg() {
+  $('asgBanner').innerHTML = ['NORTH', 'SOUTH'].map(b => { const a = (BASEASG.find(x => x.base === b) || {}).aircraft; return a ? '<div><img src="' + b.toLowerCase() + '-medication.png" alt="" style="height:56px;vertical-align:middle;margin-right:8px"><span style="background:#ffd54a;color:#14202b;padding:2px 12px;border-radius:8px">' + b + '</span> &nbsp;' + esc((SVC_NAME[a] || a)) + '</div>' : ''; }).join('');
   ['NORTH', 'SOUTH'].forEach(b => {
     const sel = $('asg' + b.charAt(0) + b.slice(1).toLowerCase()), cur = (BASEASG.find(x => x.base === b) || {}).aircraft || '';
     sel.innerHTML = Object.keys(SVC_NAME).map(t => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(SVC_NAME[t]) + '</option>').join('');
@@ -342,20 +428,20 @@ function renderExpiry() {
 function restockLocs() {
   const locs = [...new Set(COUNTS.map(c => c.location))].sort(), stores = locs.filter(l => /-STORE$/.test(l));
   const cur = $('restockLoc').value;
-  $('restockLoc').innerHTML = (stores.length > 1 ? '<option value="STORES">All stock rooms added together</option>' : '') + locs.map(l => '<option value="' + esc(l) + '">' + esc(locName(l)) + '</option>').join('');
+  $('restockLoc').innerHTML = '<option value="ALL">All Trauma Star: every aircraft, bag and stock room added together</option>' + (stores.length > 1 ? '<option value="STORES">All stock rooms added together</option>' : '') + locs.map(l => '<option value="' + esc(l) + '">' + esc(locName(l)) + '</option>').join('');
   if (cur && [...$('restockLoc').options].some(o => o.value === cur)) $('restockLoc').value = cur;
 }
 function renderRestock() {
   restockLocs();
   const sel = $('restockLoc').value; if (!sel) { $('restock').innerHTML = '<div class="muted">No counts yet. Use INVENTORY on the scan screen.</div>'; return; }
-  const inScope = l => sel === 'STORES' ? /-STORE$/.test(l) : l === sel;
+  const inScope = l => sel === 'ALL' ? true : sel === 'STORES' ? /-STORE$/.test(l) : l === sel;
   const tot = new Map();
   latestPerItemLoc().forEach(c => { if (inScope(c.location)) tot.set(c.item_name, (tot.get(c.item_name) || 0) + (+c.qty || 0)); });
   const withPar = ITEMS.filter(i => i.par_level != null && i.par_level !== '');
   const low = withPar.filter(i => tot.has(i.name) && tot.get(i.name) < +i.par_level).sort((a, b) => (a.sub_container || '').localeCompare(b.sub_container || '') || a.name.localeCompare(b.name));
   const uncounted = withPar.filter(i => !tot.has(i.name)).length;
   $('restock').innerHTML = '<div class="muted" style="font-size:13px;margin-bottom:6px">' + low.length + ' below par, ' + (tot.size - low.length) + ' at or above par, ' + uncounted + ' not counted here yet. Need = par minus the latest count. Counts saved before the Dec 7 update can be partial, so recount before ordering.</div>' +
-    (low.length ? '<div class="scroll"><table><tr><th>Item</th><th>Section</th><th class="n">Par</th><th class="n">Counted</th><th class="n">Need</th></tr>' + low.map(i => '<tr><td>' + esc(i.name) + '</td><td>' + esc(i.sub_container || '') + '</td><td class="n">' + esc(i.par_level) + '</td><td class="n">' + tot.get(i.name) + '</td><td class="n"><b>' + (+i.par_level - tot.get(i.name)) + '</b></td></tr>').join('') + '</table></div>' : '<div class="muted">Nothing counted is below par.</div>');
+    ($('showAllPar').checked ? '<div class="scroll"><table><tr><th>Item</th><th>Section</th><th class="n">Par</th><th class="n">Counted</th><th class="n">Need</th></tr>' + withPar.slice().sort((a, b) => (a.sub_container || '').localeCompare(b.sub_container || '') || a.name.localeCompare(b.name)).map(i => { const c = tot.has(i.name) ? tot.get(i.name) : null, need = c == null ? '' : Math.max(0, +i.par_level - c); return '<tr><td>' + esc(i.name) + '</td><td>' + esc(i.sub_container || '') + '</td><td class="n">' + esc(i.par_level) + '</td><td class="n">' + (c == null ? '<span class="muted">not counted</span>' : c) + '</td><td class="n">' + (need ? '<b>' + need + '</b>' : '') + '</td></tr>'; }).join('') + '</table></div>' : low.length ? '<div class="scroll"><table><tr><th>Item</th><th>Section</th><th class="n">Par</th><th class="n">Counted</th><th class="n">Need</th></tr>' + low.map(i => '<tr><td>' + esc(i.name) + '</td><td>' + esc(i.sub_container || '') + '</td><td class="n">' + esc(i.par_level) + '</td><td class="n">' + tot.get(i.name) + '</td><td class="n"><b>' + (+i.par_level - tot.get(i.name)) + '</b></td></tr>').join('') + '</table></div>' : '<div class="muted">Nothing counted is below par.</div>');
 }
 
 
