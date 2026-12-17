@@ -444,7 +444,7 @@ function renderExpiry() {
   $('expNote').textContent = (none ? 'Nothing expired or expiring in the next 90 days. ' : '') + 'Labels show the month only, so an item counts as expiring on the last day of that month.' + (BATCHES.length ? '' : ' Lot expiration records could not be read here, so this list uses counts and item records only.');
 }
 function restockLocs() {
-  const locs = [...new Set(COUNTS.map(c => c.location))].sort(), stores = locs.filter(l => /-STORE$/.test(l));
+  const locs = [...new Set(COUNTS.map(c => c.location).concat('SOUTH-STORE'))].sort(), stores = locs.filter(l => /-STORE$/.test(l));
   const cur = $('restockLoc').value;
   $('restockLoc').innerHTML = '<option value="ALL">All Trauma Star: every aircraft, bag and stock room added together</option>' + (stores.length > 1 ? '<option value="STORES">All stock rooms added together</option>' : '') + locs.map(l => '<option value="' + esc(l) + '">' + esc(locName(l)) + '</option>').join('');
   if (cur && [...$('restockLoc').options].some(o => o.value === cur)) $('restockLoc').value = cur;
@@ -455,6 +455,27 @@ function renderRestock() {
   const inScope = l => sel === 'ALL' ? true : sel === 'STORES' ? /-STORE$/.test(l) : l === sel;
   const tot = new Map();
   latestPerItemLoc().forEach(c => { if (inScope(c.location)) tot.set(c.item_name, (tot.get(c.item_name) || 0) + (+c.qty || 0)); });
+  const PAR_EDITORS = ['lauraitis-jeff@monroecounty-fl.gov', 'ward-christopher@monroecounty-fl.gov', 'white-william@monroecounty-fl.gov'];
+  if (sel !== 'STORES' && PAR_EDITORS.indexOf(String($('who').textContent || '').trim().toLowerCase()) >= 0) {
+    const isAll = sel === 'ALL', where = isAll ? 'Trauma Star overall' : locName(sel);
+    const rows = ITEMS.slice().sort((x, y) => (x.sub_container || '').localeCompare(y.sub_container || '') || x.name.localeCompare(y.name));
+    const hasPar = i => i.par_level != null && i.par_level !== '';
+    const parNow = i => isAll ? (hasPar(i) ? +i.par_level : null) : (PARLOC.has(sel + '|' + i.name) ? PARLOC.get(sel + '|' + i.name) : null);
+    const need = i => { const par = parNow(i) != null ? parNow(i) : (!isAll && hasPar(i) ? +i.par_level : null), c = tot.has(i.name) ? tot.get(i.name) : null; return (par != null && c != null && par > c) ? '<b>' + (par - c) + '</b>' : ''; };
+    $('restock').innerHTML = '<div class="muted" style="font-size:13px;margin-bottom:6px">Par levels for <b>' + esc(where) + '</b>. Type a number and tap out of the box to save. ' + (isAll ? 'This is the overall par for all stock combined.' : 'A blank box uses the overall par shown in gray.') + ' Only Jeff, Chris and William can change these.</div><div id="parMsg" class="muted" style="font-size:13px;min-height:18px"></div><div class="scroll"><table><tr><th>Item</th><th>Section</th><th class="n">Par level</th><th class="n">Counted</th><th class="n">Need</th></tr>' +
+      rows.map(i => { const v = parNow(i); return '<tr><td>' + esc(i.name) + '</td><td>' + esc(i.sub_container || '') + '</td><td class="n"><input class="parIn" type="number" min="0" step="1" inputmode="numeric" data-item="' + esc(i.name) + '" value="' + (v == null ? '' : v) + '" placeholder="' + (!isAll && hasPar(i) ? esc(i.par_level) : '') + '" style="width:80px;font-size:18px;padding:6px;text-align:right"></td><td class="n">' + (tot.has(i.name) ? tot.get(i.name) : '<span class="muted">not counted</span>') + '</td><td class="n" data-need="' + esc(i.name) + '">' + need(i) + '</td></tr>'; }).join('') + '</table></div>';
+    $('restock').querySelectorAll('input.parIn').forEach(inp => inp.onchange = async () => {
+      const item = inp.dataset.item, v = inp.value.trim() === '' ? null : Math.max(0, Math.floor(+inp.value)), it = ITEMS.find(x => x.name === item);
+      inp.style.outline = '2px solid #e0a800';
+      const r = isAll ? await sb.rpc('set_item_par_dash', { p_item: item, p_par: v }) : await sb.rpc('set_par_dash', { p_item: item, p_loc: sel, p_par: v });
+      if (r.error) { inp.style.outline = '2px solid #c0392b'; $('parMsg').textContent = 'Could not save ' + item + ': ' + r.error.message; return; }
+      if (isAll) { if (it) it.par_level = v; } else if (v == null) PARLOC.delete(sel + '|' + item); else PARLOC.set(sel + '|' + item, v);
+      inp.value = v == null ? '' : v; inp.style.outline = '2px solid #2e9d4f';
+      const cell = $('restock').querySelector('[data-need="' + CSS.escape(item) + '"]'); if (cell && it) cell.innerHTML = need(it);
+      $('parMsg').textContent = 'Saved ' + item + ': par ' + (v == null ? 'cleared' : v) + '.';
+    });
+    return;
+  }
   const parOf = i => PARLOC.has(sel + '|' + i.name) ? PARLOC.get(sel + '|' + i.name) : (i.par_level != null && i.par_level !== '' ? +i.par_level : null);
   const withPar = ITEMS.filter(i => parOf(i) != null).map(i => Object.assign({}, i, { par_level: parOf(i) }));
   const low = withPar.filter(i => tot.has(i.name) && tot.get(i.name) < +i.par_level).sort((a, b) => (a.sub_container || '').localeCompare(b.sub_container || '') || a.name.localeCompare(b.name));
