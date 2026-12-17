@@ -526,7 +526,7 @@ async function doSignIn(codeRaw) {
     else { $('signErr').textContent = 'Cannot reach the database. Try your H number, like H47.'; return; }
   } else if (!name) {
     $('signErr').textContent = code + ' was not found. Use your H number, like H47.'; beep('bad'); return;
-  } else { user = { call: code, name, verified: true }; }
+  } else { user = { call: code, name, verified: true }; try { const ce = await sb.rpc('can_edit_batches', { p_call: code }); user.canPar = !!(ce && ce.data); } catch (e3) { user.canPar = false; } }
   $('signInput').value = '';
   basket = new Map(); scans = []; renderBasket(); $('banner').className = 'hidden'; $('banner').classList.add('hidden');
   show('Home'); resetIdle(); beep('ok');
@@ -774,6 +774,10 @@ function invAdd(item, expiry, lot, st, raw) {
   $('invDone').textContent = '';
   beep(st === 'expired' ? 'bad' : /^expiring/.test(st) ? 'warn' : 'ok');
 }
+function parEff(n, it) {
+  if (selAircraft && selAircraft !== 'CLOSET' && acPar.has(n)) return acPar.get(n);
+  return it && it.par_level != null && it.par_level !== '' ? +it.par_level : null;
+}
 function renderInv() {
   invAutosave();
   const rows = [...inv.entries()].reverse();
@@ -781,8 +785,8 @@ function renderInv() {
   $('invCount').textContent = rows.length + (rows.length === 1 ? ' item, ' : ' items, ') + total + ' counted';
   $('invList').innerHTML = rows.map(([n, r]) => {
     const it = items.find(i => i.name === n) || {};
-    const low = it.par_level != null && it.par_level !== '' && r.qty < +it.par_level;
-    return '<li data-n="' + esc(n) + '"><div class="nm">' + esc(n) + '<small>' + (it.par_level != null && it.par_level !== '' ? 'par ' + esc(it.par_level) : '') +
+    const pe = parEff(n, it), low = pe != null && r.qty < pe;
+    return '<li data-n="' + esc(n) + '"><div class="nm">' + esc(n) + '<small>' + (user && user.canPar ? 'Par level <input class="parIn" type="number" inputmode="numeric" min="0" value="' + (pe == null ? '' : pe) + '" style="width:64px;font-size:16px;padding:3px 4px;text-align:right"> ' : (pe != null ? 'par ' + esc(pe) : '')) +
       (r.exp ? ' &middot; earliest exp ' + esc(r.exp) : '') + (r.expired ? ' &middot; <span class="low">' + r.expired + ' expired</span>' : '') +
       (r.soon ? ' &middot; ' + r.soon + ' within 30 days' : '') + (low ? ' &middot; <span class="low">below par</span>' : '') + (onboardLoc && onboardLoc === selAircraft ? ' &middot; system expects ' + (onboard.get(n) || 0) + (acPar.has(n) ? ' of ' + acPar.get(n) : '') : '') + '</small></div>' +
       '<button class="light" data-a="date" style="font-size:16px;padding:8px 10px;white-space:nowrap">' + (r.exp ? 'Exp ' + esc(prettyD(r.exp)) + ' &#9998;' : '+ Exp date') + '</button>' +
@@ -1242,7 +1246,16 @@ function init() {
   $('basket').onclick = e => { const b = e.target.closest('button'); if (b) { resetIdle(); const li = b.closest('li'); delScan(li.dataset.n, li.dataset.id); } };
   $('basket').onchange = e => { const sel = e.target.closest('select.rsel'); if (sel) { resetIdle(); setReason(sel.value, sel.closest('li').dataset.id); } };
   $('runBtns').onclick = e => { const r = e.target.dataset && e.target.dataset.r; if (r) { runReason = r; renderRun(); resetIdle(); $('scanInput').focus(); } };
-  $('invList').onchange = e => { const n = e.target.closest('li').dataset.n, r = inv.get(n); if (!r) return; r.qty = Math.max(0, parseInt(e.target.value, 10) || 0); resetIdle(); renderInv(); };
+  $('invList').onchange = async e => {
+    if (e.target.classList && e.target.classList.contains('parIn')) {
+      const n = e.target.closest('li').dataset.n, v = e.target.value.trim() === '' ? null : Math.max(0, Math.floor(+e.target.value)), loc = (selAircraft && selAircraft !== 'CLOSET') ? selAircraft : null;
+      e.target.style.outline = '2px solid #e0a800';
+      const rr = await sb.rpc('set_par_scan', { p_call: user.call, p_item: n, p_loc: loc, p_par: v });
+      if (rr.error) { e.target.style.outline = '2px solid #c0392b'; $('invDone').textContent = 'Par not saved: ' + rr.error.message; return; }
+      if (loc) { if (v == null) acPar.delete(n); else acPar.set(n, v); } else { const it = items.find(i => i.name === n); if (it) { it.par_level = v; LS.set('items', items); } }
+      resetIdle(); renderInv(); return;
+    }
+    const n = e.target.closest('li').dataset.n, r = inv.get(n); if (!r) return; r.qty = Math.max(0, parseInt(e.target.value, 10) || 0); resetIdle(); renderInv(); };
   $('banner').onclick = async e => {
     if (boxPrompt && (e.target.id === 'boxOk' || e.target.id === 'boxSame' || e.target.id === 'boxNo')) {
       const bp = boxPrompt; boxPrompt = null;
