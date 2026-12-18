@@ -501,6 +501,7 @@ function renderAircraft() {
     const drawerRow = t => aircraft.filter(x => x.indexOf(t + '-DRAWER') === 0).sort().map(x => '<button class="ac base store' + (x === cur ? ' on' : '') + '" data-t="' + esc(x) + '" style="flex:1;min-height:80px;font-size:22px"><span style="font-size:34px;vertical-align:middle;margin-right:8px;pointer-events:none">&#128452;</span>Drawer ' + x.slice(-1) + '</button>').join('');
     $('acRow').innerHTML = flat(locs.filter(t => tails.indexOf(t) >= 0).map(t => btn(t) + (mode === 'inv' ? '<div style="flex-basis:100%;display:flex;gap:8px">' + drawerRow(t) + '</div>' : '')).join('')) +
       '<div style="flex-basis:100%;display:flex;gap:10px">' + BASES.filter(b => locs.indexOf(b) >= 0).map(entry).join('') + '</div>' +
+      '<div style="flex-basis:100%;display:flex;gap:10px">' + [['NORTH-STORE', 'north-closet.png', 'North Supply Closet'], ['SOUTH-STORE', 'south-closet.png', 'Trauma Star Supply Closet']].filter(c => aircraft.indexOf(c[0]) >= 0).map(c => '<button class="ac base store' + (cur === c[0] ? ' on' : '') + '" data-t="' + c[0] + '" style="flex:1;flex-direction:column;padding:10px"><img src="' + c[1] + '" alt="" style="height:150px;pointer-events:none"><span style="display:block;margin-top:6px;pointer-events:none">' + c[2] + '</span></button>').join('') + '</div>' +
       flat(locs.filter(t => t === 'CLOSET').map(btn).join(''));
     return;
   }
