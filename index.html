@@ -358,9 +358,9 @@ function parOptions() {
   aircraft.slice().sort((x, y) => (x === 'SOUTH-STORE' ? -1 : 0) - (y === 'SOUTH-STORE' ? -1 : 0) || x.localeCompare(y)).forEach(t => o.push('<option value="' + esc(t) + '">' + esc(AC_NAME[t] || t) + '</option>'));
   return o.join('');
 }
-async function openPar() {
+async function openPar(loc) {
   $('parLoc').innerHTML = parOptions();
-  parLocSel = aircraft.indexOf('SOUTH-STORE') >= 0 ? 'SOUTH-STORE' : 'ALL';
+  parLocSel = loc && aircraft.indexOf(loc) >= 0 ? loc : (aircraft.indexOf('SOUTH-STORE') >= 0 ? 'SOUTH-STORE' : 'ALL');
   $('parLoc').value = parLocSel; $('parFind').value = '';
   show('Par'); await loadParLoc();
 }
@@ -835,7 +835,7 @@ function renderInv() {
       (r.soon ? ' &middot; ' + r.soon + ' within 30 days' : '') + (low ? ' &middot; <span class="low">below par</span>' : '') + (onboardLoc && onboardLoc === selAircraft ? ' &middot; system expects ' + (onboard.get(n) || 0) + (acPar.has(n) ? ' of ' + acPar.get(n) : '') : '') + '</small></div>' +
       '<button class="light" data-a="date" style="font-size:16px;padding:8px 10px;white-space:nowrap">' + (r.exp ? 'Exp ' + esc(prettyD(r.exp)) + ' &#9998;' : '+ Exp date') + '</button>' +
       '<button class="light stp" data-a="-">&minus;</button><input class="qty" type="number" inputmode="numeric" min="0" value="' + r.qty + '"><button class="light stp" data-a="+">+</button><button class="light del" data-a="rm" title="Remove item">&#10005;</button></li>';
-  }).join('') || ('<li style="color:var(--muted)">Scan items, or tap Count by hand. This is a fresh count: it starts empty and shows what you scan now.</li>' + expectedList());
+  }).join('') || ('<li style="color:var(--muted)">Scan items, or tap Count by hand. This is a fresh count: it starts empty and shows what you scan now.</li><li><button class="light" id="parHere" style="font-size:18px;padding:12px 16px">Par levels for ' + esc(AC_NAME[selAircraft] || selAircraft || 'this location') + '</button></li>' + expectedList());
 }
 function expectedList() {
   if (!(onboardLoc && onboardLoc === selAircraft)) return '';
@@ -1260,6 +1260,7 @@ function init() {
   $('screenHome').onclick = e => { const b = e.target.closest('button[data-go]'); if (!b) return; resetIdle(); baseView = null; const mb = document.querySelector('#modeRow [data-m="' + b.dataset.go + '"]'); if (mb) mb.click(); show('Scan'); };
   $('menuBtn').onclick = () => { resetIdle(); show('Home'); };
   $('parBtn').onclick = () => { resetIdle(); openPar(); };
+  $('invList').addEventListener('click', e => { if (e.target.id === 'parHere') { resetIdle(); openPar(selAircraft && selAircraft !== 'CLOSET' ? selAircraft : 'SOUTH-STORE'); } });
   $('parBack').onclick = () => { resetIdle(); show('Home'); };
   $('parLoc').onchange = () => { resetIdle(); parLocSel = $('parLoc').value; loadParLoc(); };
   $('parFind').oninput = () => renderPar();
