@@ -142,6 +142,10 @@
   <div class="card"><h2>Expiring in the next 30, 60 and 90 days</h2>
     <div class="tiles" id="expTiles"></div><div id="expBands"></div><div class="muted" id="expNote" style="font-size:13px;margin-top:8px"></div></div>
 
+  <div class="card"><h2>Expiring by date: how many of each date to reorder (90 days)</h2>
+    <div class="muted" style="font-size:13px;margin-bottom:6px">From the newest count at each location. Each line is one expiration date and how many units have it.</div>
+    <div class="tiles" id="edTiles"></div><div id="edList"></div></div>
+
   <div class="card"><h2>Restock: what is below par and how many to get back up</h2>
     <div class="filters"><div><label for="restockLoc">Counted at</label><select id="restockLoc"></select></div><div style="flex:0 0 auto;align-self:end"><label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="showAllPar" style="width:auto"> Show every supply with its par, not just below par</label></div><div style="flex:0 0 auto"><button class="ghost" id="printRestock">Print / save as PDF</button></div></div>
     <div id="restock"></div></div>
@@ -400,7 +404,7 @@ async function load() {
     sel.value = cur;
     renderSvc(ac); renderAsg(); renderContSel(ac);
     $('dashErr').textContent = '';
-    render(); renderBags(); renderExpiry(); renderRestock(); renderExpList(); if ($('lotQ').value) lotSearch();
+    render(); renderBags(); renderExpiry(); renderExpDates(); renderRestock(); renderExpList(); if ($('lotQ').value) lotSearch();
   } catch (e) { $('dashErr').textContent = 'Could not load: ' + (e.message || e) + '. If this says permission denied, run the dashboard SQL first.'; }
 }
 
@@ -448,6 +452,20 @@ function restockLocs() {
   const cur = $('restockLoc').value;
   $('restockLoc').innerHTML = '<option value="ALL">All Trauma Star: every aircraft, bag and stock room added together</option>' + (stores.length > 1 ? '<option value="STORES">All stock rooms added together</option>' : '') + locs.map(l => '<option value="' + esc(l) + '">' + esc(locName(l)) + '</option>').join('');
   if (cur && [...$('restockLoc').options].some(o => o.value === cur)) $('restockLoc').value = cur;
+}
+async function renderExpDates() {
+  try {
+    const r = await sb.rpc('expiring_by_date', { p_days: 90 });
+    if (r.error) { $('edList').innerHTML = '<div class="muted">Could not load: ' + esc(r.error.message) + '</div>'; return; }
+    const rows = r.data || [], pd = d => { const x = new Date(d + 'T12:00:00'); return (x.getMonth() + 1) + '/' + x.getDate() + '/' + x.getFullYear(); };
+    const bands = [['Expired', x => x.days_left < 0, '#b3261e'], ['0 to 30 days', x => x.days_left >= 0 && x.days_left <= 30, '#c0392b'], ['31 to 60 days', x => x.days_left > 30 && x.days_left <= 60, '#c98a00'], ['61 to 90 days', x => x.days_left > 60, '#7a6a00']];
+    $('edTiles').innerHTML = bands.map(b => { const q = rows.filter(b[1]).reduce((a, x) => a + x.qty, 0); return '<div class="tile"><b style="color:' + b[2] + '">' + q + '</b>' + b[0] + '</div>'; }).join('');
+    if (!rows.length) { $('edList').innerHTML = '<div class="muted">Nothing expiring in the next 90 days in the counts so far.</div>'; return; }
+    const by = {}; rows.forEach(x => { (by[x.item_name] = by[x.item_name] || []).push(x); });
+    $('edList').innerHTML = '<div class="scroll"><table><tr><th>Supply</th><th>Where</th><th>Expires</th><th>Units</th><th>Days left</th></tr>' +
+      Object.keys(by).sort().map(n => { const t = by[n].reduce((a, x) => a + x.qty, 0); return '<tr style="background:#eef2f6"><td colspan="3"><b>' + esc(n) + '</b></td><td><b>' + t + '</b></td><td>total</td></tr>' +
+        by[n].map(x => '<tr><td></td><td>' + esc(locName(x.location)) + '</td><td>' + esc(pd(x.expiration)) + '</td><td>' + x.qty + '</td><td style="color:' + (x.days_left < 0 ? '#b3261e' : x.days_left <= 30 ? '#c0392b' : '#14202b') + '">' + (x.days_left < 0 ? 'expired' : x.days_left) + '</td></tr>').join(''); }).join('') + '</table></div>';
+  } catch (e) { $('edList').innerHTML = '<div class="muted">Could not load: ' + esc(e.message || e) + '</div>'; }
 }
 function renderRestock() {
   restockLocs();
