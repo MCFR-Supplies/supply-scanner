@@ -142,6 +142,19 @@
       <button class="homebtn" data-go="on" style="background:#1b7f3b;border-color:#1b7f3b">ADD<small>putting items ON an aircraft or shelf</small></button>
       <button class="homebtn" data-go="inv" style="background:#0b3d6b;border-color:#0b3d6b">INVENTORY<small>counting what is there</small></button>
       <button class="light" data-go="kit" style="margin-top:14px;font-size:20px;padding:16px 24px">Move a kit or equipment</button>
+      <button class="light" id="parBtn" style="margin-top:14px;font-size:20px;padding:16px 24px">Par levels</button>
+    </div>
+  </section>
+
+  <section id="screenPar" class="hidden">
+    <div class="card">
+      <button class="light" id="parBack" style="margin-bottom:10px">&larr; MENU</button>
+      <div style="font-size:24px;font-weight:800;margin-bottom:8px">Par levels</div>
+      <select id="parLoc" style="width:100%;font-size:18px;padding:10px;margin-bottom:8px"></select>
+      <input id="parFind" type="search" placeholder="Find a supply" autocomplete="off" style="width:100%;font-size:18px;padding:10px;box-sizing:border-box;margin-bottom:8px">
+      <div id="parNote" style="font-size:14px;color:var(--muted);margin-bottom:8px"></div>
+      <div id="parMsg" style="font-size:14px;min-height:18px;margin-bottom:6px"></div>
+      <div id="parList"></div>
     </div>
   </section>
 
@@ -339,10 +352,41 @@ let pendingRaw = null;
 let lastRaw = '';
 
 /* ---------- Screens ---------- */
+let parMap = new Map(), parLocSel = '';
+function parOptions() {
+  const o = ['<option value="ALL">Overall par (all stock combined)</option>'];
+  aircraft.slice().sort((x, y) => (x === 'SOUTH-STORE' ? -1 : 0) - (y === 'SOUTH-STORE' ? -1 : 0) || x.localeCompare(y)).forEach(t => o.push('<option value="' + esc(t) + '">' + esc(AC_NAME[t] || t) + '</option>'));
+  return o.join('');
+}
+async function openPar() {
+  $('parLoc').innerHTML = parOptions();
+  parLocSel = aircraft.indexOf('SOUTH-STORE') >= 0 ? 'SOUTH-STORE' : 'ALL';
+  $('parLoc').value = parLocSel; $('parFind').value = '';
+  show('Par'); await loadParLoc();
+}
+async function loadParLoc() {
+  parMap = new Map();
+  if (parLocSel !== 'ALL' && sb) { try { const pr = await sb.from('aircraft_par').select('item_name,par').eq('location', parLocSel); if (!pr.error && pr.data) parMap = new Map(pr.data.map(x => [x.item_name, +x.par])); } catch (e) {} }
+  renderPar();
+}
+function renderPar() {
+  const q = $('parFind').value.trim().toLowerCase(), isAll = parLocSel === 'ALL', can = !!(user && user.canPar);
+  $('parNote').textContent = (isAll ? 'The overall par is for all stock combined.' : 'Items with no par of their own use the overall par, marked "overall".') + (can ? ' Type a number and tap out of the box to save.' : ' Only editors can change par levels.');
+  const rows = items.filter(i => !q || i.name.toLowerCase().indexOf(q) >= 0).sort((x, y) => (x.sub_container || '').localeCompare(y.sub_container || '') || x.name.localeCompare(y.name));
+  let sec = null;
+  $('parList').innerHTML = rows.map(i => {
+    const own = isAll ? (i.par_level != null && i.par_level !== '' ? +i.par_level : null) : (parMap.has(i.name) ? parMap.get(i.name) : null);
+    const inh = !isAll && own == null && i.par_level != null && i.par_level !== '' ? +i.par_level : null;
+    const shown = own != null ? own : inh;
+    const head = (i.sub_container || '') !== sec ? (sec = (i.sub_container || ''), '<div style="font-weight:800;margin:12px 0 4px;color:var(--navy,#0b3d6b)">' + esc(sec || 'Other') + '</div>') : '';
+    return head + '<div data-n="' + esc(i.name) + '" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #e3e8ee"><span style="flex:1">' + esc(i.name) + (inh != null ? ' <small style="color:var(--muted)">overall</small>' : '') + '</span>' +
+      (can ? '<input class="parBox" type="number" inputmode="numeric" min="0" value="' + (shown == null ? '' : shown) + '" style="width:80px;font-size:18px;padding:6px;text-align:right">' : '<b>' + (shown == null ? '' : shown) + '</b>') + '</div>';
+  }).join('') || '<div style="color:var(--muted)">No supplies match.</div>';
+}
 function show(name) {
-  ['Config', 'SignIn', 'Home', 'Scan'].forEach(n => $('screen' + n).classList.toggle('hidden', n !== name));
-  $('signOutBtn').classList.toggle('hidden', name !== 'Scan' && name !== 'Home');
-  $('who').textContent = (name === 'Scan' || name === 'Home') && user ? user.name + ' (' + user.call + ')' : '';
+  ['Config', 'SignIn', 'Home', 'Scan', 'Par'].forEach(n => $('screen' + n).classList.toggle('hidden', n !== name));
+  $('signOutBtn').classList.toggle('hidden', name !== 'Scan' && name !== 'Home' && name !== 'Par');
+  $('who').textContent = (name === 'Scan' || name === 'Home' || name === 'Par') && user ? user.name + ' (' + user.call + ')' : '';
   setTimeout(() => {
     if (name === 'SignIn') $('signInput').focus();
     if (name === 'Scan' && $('modal').classList.contains('hidden')) $('scanInput').focus();
@@ -1215,6 +1259,20 @@ function init() {
   $('signOutBtn').onclick = signOut;
   $('screenHome').onclick = e => { const b = e.target.closest('button[data-go]'); if (!b) return; resetIdle(); baseView = null; const mb = document.querySelector('#modeRow [data-m="' + b.dataset.go + '"]'); if (mb) mb.click(); show('Scan'); };
   $('menuBtn').onclick = () => { resetIdle(); show('Home'); };
+  $('parBtn').onclick = () => { resetIdle(); openPar(); };
+  $('parBack').onclick = () => { resetIdle(); show('Home'); };
+  $('parLoc').onchange = () => { resetIdle(); parLocSel = $('parLoc').value; loadParLoc(); };
+  $('parFind').oninput = () => renderPar();
+  $('parList').onchange = async e => {
+    const inp = e.target; if (!inp.classList || !inp.classList.contains('parBox')) return;
+    resetIdle();
+    const n = inp.closest('[data-n]').dataset.n, v = inp.value.trim() === '' ? null : Math.max(0, Math.floor(+inp.value)), isAll = parLocSel === 'ALL';
+    inp.style.outline = '2px solid #e0a800';
+    const r = await sb.rpc('set_par_scan', { p_call: user.call, p_item: n, p_loc: isAll ? null : parLocSel, p_par: v });
+    if (r.error) { inp.style.outline = '2px solid #c0392b'; $('parMsg').style.color = '#b3261e'; $('parMsg').textContent = 'Not saved: ' + r.error.message; return; }
+    if (isAll) { const it = items.find(i => i.name === n); if (it) { it.par_level = v; LS.set('items', items); } } else if (v == null) parMap.delete(n); else parMap.set(n, v);
+    inp.style.outline = '2px solid #2e9d4f'; $('parMsg').style.color = '#1b7f3b'; $('parMsg').textContent = 'Saved ' + n + ': par ' + (v == null ? 'cleared' : v) + '.';
+  };
   $('modeRow').onclick = e => { const m = e.target.dataset && e.target.dataset.m; if (m) { mode = m; if (m === 'kit') { kitFrom = null; selAircraft = null; } kit = null; swap = null; basket = new Map(); scans = []; if (m !== 'inv') { inv = new Map(); invSid = null; } renderMode(); renderBasket(); $('banner').className = 'hidden'; invRestore(); resetIdle(); $('scanInput').focus(); } };
   $('acRow').onclick = e => { const bt = e.target.closest && e.target.closest('button'); if (bt && bt.dataset.open) { baseView = bt.dataset.open; renderAircraft(); resetIdle(); return; } if (bt && bt.dataset.back) { baseView = null; renderAircraft(); resetIdle(); return; } const t = bt && bt.dataset.t; if (t && mode === 'kit') { kitFrom = t; selAircraft = null; kitSel.clear(); if (kit) { kit = null; } if (swap) { swap = null; } renderAircraft(); renderKit(); resetIdle(); $('scanInput').focus(); return; }
     if (t) { if (t !== selAircraft && mode !== 'inv' && mode !== 'kit') { basket = new Map(); scans = []; $('banner').className = 'hidden'; } selAircraft = t; setBasketTitle(); renderBasket(); fetchOnboard(t).then(() => { if (mode === 'inv') renderInv(); }); renderAircraft(); renderKit(); invRestore(); resetIdle(); $('scanInput').focus(); } };
