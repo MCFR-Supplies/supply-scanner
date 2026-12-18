@@ -542,7 +542,7 @@ function bstat(exp) {
 }
 function renderBags() {
   const sel = $('bagSel'), cur = sel.value;
-  const locs = [...new Set(BATCHES.map(b => b.location).concat(COUNTS.map(c => c.location)))].filter(l => !/-STORE$/.test(l)).sort();
+  const locs = [...new Set(BATCHES.map(b => b.location).concat(COUNTS.map(c => c.location), 'SOUTH-STORE'))].filter(l => !/-STORE$/.test(l) || l === 'SOUTH-STORE').sort();
   sel.innerHTML = '<option value="">All locations</option>' + locs.map(l => '<option value="' + esc(l) + '">' + esc(bagLabel(l)) + '</option>').join(''); sel.value = cur;
   const BG = [['', 'medication'], ['-AIRWAY', 'airway'], ['-ICU', 'icu'], ['-HANDTEVY', 'handtevy'], ['-TRAUMA', 'trauma'], ['-STRAPS', 'straps']];
   const ib = (val, img, title, big, base) => { const on = base ? BASEF === base && !cur : val === '' ? !cur && !BASEF : cur === val; return '<button type="button" class="icb" data-loc="' + esc(val) + '" title="' + esc(title) + '" aria-label="' + esc(title) + '" style="padding:3px;border-radius:10px;border:3px solid ' + (on ? '#0b3d6b' : 'transparent') + ';background:' + (on ? '#dbe9f6' : 'transparent') + ';cursor:pointer"><img src="' + img + '" alt="" style="height:' + (big ? 64 : 52) + 'px;display:block"></button>'; };
