@@ -178,18 +178,19 @@
       <label for="scanInput">Scan each item (one scan per item)</label>
       <div id="runRow" class="hidden" style="margin-bottom:10px"><div style="font-weight:800;margin-bottom:6px">Reason for these scans (applies to every scan until you change it)</div><div class="row" id="runBtns"></div></div>
       <input type="text" id="scanInput" class="big" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ready to scan">
+      <div id="banner" class="hidden" style="margin-top:10px"></div>
+      <div class="err" id="scanErr"></div>
       <div id="batchRow" class="hidden" style="margin:8px 0;padding:10px;border:2px solid #c98a00;border-radius:12px;background:#fff8e1;color:#14202b">
+        <label style="display:block;font-size:16px;margin-bottom:8px"><input type="checkbox" id="askEvery" style="width:22px;height:22px;vertical-align:middle"> Ask me for the printed date on every scan <span style="color:#6b5a1e">(off = keep scanning, add dates later)</span></label>
         <div id="batchOff"><b>Scanning a lot of the same batch?</b> Set the expiration date once and every scan uses it, with no tapping.
           <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap"><input type="date" id="batchIn" style="font-size:22px"><button id="batchSet" style="font-size:18px">START BATCH</button></div></div>
         <div id="batchOn" class="hidden"><div style="font-size:22px;font-weight:800">BATCH DATE: <span id="batchTxt"></span></div>
           <div style="font-size:15px;margin:4px 0">Every barcode without its own date logs under this date. Barcodes that carry a date still use their own.</div>
           <button class="light" id="batchChg" style="font-size:18px">Change date</button> <button class="light" id="batchEnd" style="font-size:18px">End batch</button></div>
       </div>
-      <div class="err" id="scanErr"></div>
       <div style="margin-top:10px"><button class="light" id="noBarcode" style="font-size:18px;padding:12px 16px">No barcode? Search and add by hand</button></div>
     </div>
 
-    <div id="banner" class="hidden"></div>
 
     <div class="card hidden" id="kitCard">
       <b>Move a kit (bag or equipment set)</b>
@@ -625,6 +626,7 @@ function statusFor(exp) {
 
 let boxPrompt = null, lastBoxExp = {}, batchDate = null;
 function renderBatch() {
+  const ae = $('askEvery'); if (ae) { ae.checked = !!LS.get('askDates', false); ae.onchange = () => LS.set('askDates', ae.checked); }
   const show = (mode === 'on' || mode === 'inv') && !!user;
   $('batchRow').classList.toggle('hidden', !show);
   $('batchOff').classList.toggle('hidden', !!batchDate); $('batchOn').classList.toggle('hidden', !batchDate);
@@ -661,16 +663,20 @@ async function onScan(rawIn, boxExp) {
   if (!item) { openLearn(raw); return; }
   boxPrompt = null;
   if (!p.expiry && !boxExp && batchDate && (mode === 'on' || mode === 'inv')) boxExp = batchDate;
+  const askEvery = !!LS.get('askDates', false);
+  let noDate = false;
   if (!p.expiry && !boxExp && (mode === 'on' || mode === 'inv')) {
-    askBoxExpiry(raw, item); return;                                  // no date in the barcode: always ask for the printed date, never reuse an earlier batch's date
+    if (askEvery) { askBoxExpiry(raw, item); return; }              // asking on every scan is optional
+    noDate = true;                                                  // continuous scanning: log it now with no date, never reuse an earlier date. The Add date button fixes it afterwards.
   }
   if (!p.expiry && !boxExp && mode === 'off') {
     if (lastBoxExp[item.name]) boxExp = lastBoxExp[item.name];
     else if (item.earliest_expiration) boxExp = String(item.earliest_expiration).slice(0, 10);
-    else { askBoxExpiry(raw, item); return; }
+    else if (askEvery) { askBoxExpiry(raw, item); return; }
+    else noDate = true;
   }
 
-  let expiry = p.expiry || (boxExp ? (boxExp.length > 7 ? boxExp : boxExp + '-01') : null) || item.earliest_expiration || null;
+  let expiry = p.expiry || (boxExp ? (boxExp.length > 7 ? boxExp : boxExp + '-01') : null) || (noDate ? null : item.earliest_expiration) || null;
   if (expiry && MONTH_END) { const d = new Date(+expiry.slice(0, 4), +expiry.slice(5, 7), 0); expiry = ymd(d); }   // last day of that month
   const st = statusFor(expiry);
   if (mode === 'inv') { invAdd(item, expiry, p.lot, st, raw); return; }
