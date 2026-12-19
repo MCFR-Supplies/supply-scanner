@@ -207,9 +207,11 @@
       <ul id="invList"></ul>
       <div class="row" style="margin-top:12px">
         <button class="light" id="invHand">Count by hand</button>
+        <button id="invSave" style="flex:1;background:#1b7f3b;color:#fff">SAVE</button>
         <button id="invFinish" style="flex:1">Done (counts save automatically)</button>
         <button class="light" id="invClear">Start over</button>
       </div>
+      <div id="invSaved" style="margin-top:10px;font-size:20px;font-weight:800;color:#1b7f3b;min-height:26px"></div>
       <div id="invDone" style="margin-top:12px"></div>
     </div>
 
@@ -333,6 +335,19 @@ function invDatesText(r) {
   const d = Object.entries(r.dates || {}).filter(e => e[1] > 0).sort();
   return d.length ? d.map(e => esc(prettyD(e[0])) + ' &times; ' + e[1]).join(', ') : '';
 }
+function showSaved(manual) {
+  const el = $('invSaved'); if (!el) return;
+  const tm = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  el.innerHTML = manual ? '&#10004; SAVED ' + tm : '<span style="font-size:15px;font-weight:700;color:#5f6b76">&#10004; Auto-saved ' + tm + '</span>';
+}
+async function invSaveNow() {
+  if (!user || !selAircraft || !inv.size) { $('invSaved').textContent = 'Nothing to save yet.'; return; }
+  invAutosave(); const sid = invSid;
+  for (let k = 0; k < 8; k++) { await flush(); const left = LS.get('pendingOps', []).some(o => o.args && o.args.p_session === sid); if (!left) break; await new Promise(r => setTimeout(r, 600)); }
+  const left = LS.get('pendingOps', []).some(o => o.args && o.args.p_session === sid);
+  if (!left) { showSaved(true); beep('ok'); }
+  else $('invSaved').innerHTML = '<span style="color:#c98a00">Saved on this phone. It will upload when the signal is back.</span>';
+}
 function invAutosave() {
   if (!user || !selAircraft) return;
   if (!inv.size && !invSid) return;
@@ -342,7 +357,8 @@ function invAutosave() {
   ops2.push({ fn: 'save_inventory_live', args: { p_session: invSid, p_location: selAircraft, p_call: user.call, p_rows: invRows() } });
   ops2.push({ fn: 'save_inventory_dates', args: { p_session: invSid, p_location: selAircraft, p_call: user.call, p_rows: invDateRows() } });
   LS.set('pendingOps', ops2.filter((o, i) => !(o.fn === 'save_inventory_live' && o.args.p_session === invSid && i < ops2.length - 2))); flush();
-  LS.set('invDraft', { sid: invSid, loc: selAircraft, call: user.call, t: Date.now(), rows: [...inv.entries()] });   // keeps the count on this device so an update, reload or mode change does not lose it
+  LS.set('invDraft', { sid: invSid, loc: selAircraft, call: user.call, t: Date.now(), rows: [...inv.entries()] });
+  showSaved(false);   // keeps the count on this device so an update, reload or mode change does not lose it
 }
 const INV_DRAFT_MAX_MS = 12 * 3600 * 1000;
 function invRestore() {   // pick up the count in progress after an update / reload / sign-out
@@ -428,7 +444,7 @@ function status() {
     '<span>' + (online ? '<span class="pill ok">Online</span>' : '<span class="pill warn">Offline: scans are saved on this device</span>') + '</span>' +
     '<span>' + (pend ? '<span class="pill warn">' + pend + ' waiting to upload</span> ' : '') +
     (rej ? '<span class="pill bad">' + rej + ' rejected</span>' : '') + '</span>' +
-    '<span>' + items.length + ' items loaded &middot; version 2026-12-19 par card c<a href="batches.html">batches</a> &middot; <a href="#" id="reloadLink">reload</a> &middot; <a href="#" id="resetLink">change connection</a></span>' +
+    '<span>' + items.length + ' items loaded &middot; version 2026-12-19 saved dates c<a href="batches.html">batches</a> &middot; <a href="#" id="reloadLink">reload</a> &middot; <a href="#" id="resetLink">change connection</a></span>' +
     (loadErr ? '<div style="flex-basis:100%;color:var(--bad)">' + esc(loadErr) + '</div>' : '');
   const rl = $('reloadLink'); if (rl) rl.onclick = e => { e.preventDefault(); loadData(); };
   const rs = $('resetLink'); if (rs) rs.onclick = e => { e.preventDefault(); try { localStorage.removeItem('cfg'); } catch (x) {} location.reload(); };
@@ -665,6 +681,12 @@ async function onScan(rawIn, boxExp) {
   forceItem = null; itemOk = false;
   if (!item) { openLearn(raw); return; }
   boxPrompt = null;
+  let usedSaved = false;
+  if (!p.expiry && !boxExp && mode === 'inv' && savedDates.has(item.name)) {      // this bag/section was counted before: reuse its saved dates, no asking
+    const a = savedDates.get(item.name), have = (inv.get(item.name) || { qty: 0 }).qty; let cum = 0, pick = a[a.length - 1].d;
+    for (const x of a) { cum += x.q; if (have < cum) { pick = x.d; break; } }
+    boxExp = pick; usedSaved = true;
+  }
   if (!p.expiry && !boxExp && batchDate && (mode === 'on' || mode === 'inv')) boxExp = batchDate;
   const askEvery = !!LS.get('askDates', true);
   let noDate = false;
@@ -683,7 +705,7 @@ async function onScan(rawIn, boxExp) {
   let expiry = p.expiry || (boxExp ? (boxExp.length > 7 ? boxExp : boxExp + '-01') : null) || (noDate ? null : item.earliest_expiration) || null;
   if (expiry && MONTH_END) { const d = new Date(+expiry.slice(0, 4), +expiry.slice(5, 7), 0); expiry = ymd(d); }   // last day of that month
   const st = statusFor(expiry);
-  if (mode === 'inv') { invAdd(item, expiry, p.lot, st, raw); return; }
+  if (mode === 'inv') { savedNote = usedSaved; invAdd(item, expiry, p.lot, st, raw); return; }
   const action = mode === 'on' ? 'checkout' : (runReason === 'used' && (st === 'expired' || st === 'expiring_30') ? 'expired_swap' : runReason);
   const cid = uid(); const sc = { id: cid, name: item.name, action, lot: p.lot || null, exp: (p.expiry || boxExp) ? expiry : null, st, expFull: expiry, raw, boxDate: (!p.expiry && boxExp) ? boxExp : null, item }; scans.push(sc); trackMove(sc, action); lastScanId = cid; lastScanAction = action;
   closetAdj(item.name, action === 'checkout' ? -1 : action === 'returned' ? 1 : 0); onboardAdj(item.name, action === 'checkout' ? 1 : -1);
@@ -825,8 +847,9 @@ async function offerRelink(raw, old, it) {
   if (r.error) { window.alert('Barcode not re-linked: ' + r.error.message); }
   codes = codes.filter(c => normKey(c.code) !== normKey(key)); if (!r.error) codes.push({ code: key, item_name: it.name, manufacturer: null }); LS.set('codes', codes); buildIndex();
 }
+let savedNote = false;
 function showBanner(item, st, expiry, lot, askExpiry, action) {
-  const b = $('banner');
+  const b = $('banner'); const sNote = savedNote; savedNote = false;
   const REASON_TXT = { used:'LOGGED: USED ON PATIENT', expired_swap:'LOGGED: EXPIRED', damaged:'LOGGED: DAMAGED', returned:'LOGGED: RETURNED', missing:'LOGGED: MISSING' };
   const where = selAircraft ? (AC_NAME[selAircraft] || selAircraft) : '';
   const warn = { expiring_30:' (EXPIRES WITHIN 1 MONTH)', expiring_60:' (EXPIRES WITHIN 2 MONTHS)', expiring_90:' (EXPIRES WITHIN 3 MONTHS)', expired:' (EXPIRED. Tell the crew)', unknown:' (NO EXPIRATION ON FILE)' }[st] || '';
@@ -840,7 +863,7 @@ function showBanner(item, st, expiry, lot, askExpiry, action) {
     '<div class="flag">' + flag + '</div>' +
     '<div class="name">' + esc(item.name) + '</div>' + checkRow(item) +
     (selAircraft ? '<div class="goesto"><span>' + dir + '</span> ' + esc(selAircraft) + '</div>' : '') +
-    (expiry ? '<div class="exp">Expires ' + esc(expiry) + '</div>' : '') +
+    (expiry ? '<div class="exp">Expires ' + esc(expiry) + (sNote ? ' <small style="font-size:15px;font-weight:700">(saved date for this bag)</small>' : '') + '</div>' : '') +
     runningTotal(item) +
     parBar(item.name) +
     ((action === 'checkout' || action === 'returned') && closet.has(item.name) ? '<div style="font-size:22px;font-weight:800;margin-top:8px">' + closet.get(item.name) + ' left in the closet</div>' : '') + picker +
@@ -930,7 +953,17 @@ function renderMode() {
   setBasketTitle();
 }
 
+let savedDates = new Map();   // item -> [{d:'YYYY-MM-DD', q:n}] from the last saved count of this bag/section
+async function fetchSavedDates(loc) {
+  savedDates = new Map(); if (!loc || loc === 'CLOSET') return;
+  const key = 'savedDates:' + String(loc).toUpperCase();
+  const build = rows => { const m = new Map(); (rows || []).forEach(x => { if (!x.expiration) return; const a = m.get(x.item_name) || []; a.push({ d: String(x.expiration).slice(0, 10), q: +x.qty || 1 }); m.set(x.item_name, a); }); m.forEach(a => a.sort((x, y) => x.d < y.d ? -1 : 1)); return m; };
+  const cached = LS.get(key, null); if (cached) savedDates = build(cached);
+  if (!sb) return;
+  try { const r = await sb.rpc('saved_dates', { p_loc: loc }); if (!r.error && r.data && selAircraft === loc) { savedDates = build(r.data); LS.set(key, r.data); } } catch (e) {}
+}
 async function fetchOnboard(loc) {
+  fetchSavedDates(loc);
   onboard = new Map(); onboardLoc = null; acPar = new Map();
   if (!sb || !loc || loc === 'CLOSET') return;
   try { const pr = await sb.from('aircraft_par').select('item_name,par').eq('location', loc); if (!pr.error && pr.data && selAircraft === loc) acPar = new Map(pr.data.map(x => [x.item_name, +x.par])); } catch (e) {}
@@ -1362,6 +1395,7 @@ function init() {
     if (b.dataset.pm) assetPm();
   };
   $('invFinish').onclick = () => { resetIdle(); invFinish(); };
+  $('invSave').onclick = () => { resetIdle(); invSaveNow(); };
   $('invClear').onclick = () => { invDraftClear(); inv = new Map(); renderInv(); invSid = null; $('invDone').textContent = ''; };
   $('invList').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const n = b.closest('li').dataset.n, r = inv.get(n); if (!r) return;
