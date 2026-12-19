@@ -61,7 +61,8 @@
   #banner.ok { background:var(--okbg); border-color:var(--ok); }
   #banner.expiring_30, #banner.expiring_60, #banner.expiring_90 { background:var(--warnbg); border-color:var(--warn); }
   #banner.expired { background:var(--badbg); border-color:var(--bad); }
-  #banner.unknown { background:#eef1f4; border-color:#9aa7b3; }
+  #banner.unknown { background:#f1e3f7; border-color:#8e24aa; color:#2d0a3a; }
+  #banner.unknown .flag { color:#6a1b9a; }
   #banner .flag { font-weight:800; letter-spacing:.04em; font-size:15px; }
   #banner.expired .flag { color:var(--bad); } #banner.expiring_30 .flag, #banner.expiring_60 .flag, #banner.expiring_90 .flag { color:var(--warn); } #banner.ok .flag { color:var(--ok); }
   #banner .name { font-size:24px; font-weight:700; margin:4px 0; }
@@ -603,7 +604,7 @@ async function doSignIn(codeRaw) {
 }
 
 function signOut() {
-  user = null; batchDate = null; selAircraft = null; mode = 'on'; $('mission').value = ''; renderAircraft(); renderMode();
+  user = null; batchDate = null; lastBoxExp = {}; selAircraft = null; mode = 'on'; $('mission').value = ''; renderAircraft(); renderMode();
   clearTimeout(idleTimer); show('SignIn');
 }
 
@@ -666,8 +667,9 @@ async function onScan(rawIn, boxExp) {
   const askEvery = !!LS.get('askDates', true);
   let noDate = false;
   if (!p.expiry && !boxExp && (mode === 'on' || mode === 'inv')) {
-    if (askEvery) { askBoxExpiry(raw, item); return; }              // asking on every scan is optional
-    noDate = true;                                                  // continuous scanning: log it now with no date, never reuse an earlier date. The Add date button fixes it afterwards.
+    if (lastBoxExp[item.name]) boxExp = lastBoxExp[item.name];       // you already entered a date for this item: keep scanning at speed. Use Wrong date? Change if the batch changes
+    else if (askEvery) { askBoxExpiry(raw, item); return; }          // first scan of an item with no date inside: ask once
+    else noDate = true;                                                  // continuous scanning: log it now with no date, never reuse an earlier date. The Add date button fixes it afterwards.
   }
   if (!p.expiry && !boxExp && mode === 'off') {
     if (lastBoxExp[item.name]) boxExp = lastBoxExp[item.name];
