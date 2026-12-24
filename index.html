@@ -143,19 +143,32 @@
       <button class="homebtn" data-go="on" style="background:#1b7f3b;border-color:#1b7f3b">ADD<small>putting items ON an aircraft or shelf</small></button>
       <button class="homebtn" data-go="inv" style="background:#0b3d6b;border-color:#0b3d6b">INVENTORY<small>counting what is there</small></button>
       <button class="light" data-go="kit" style="margin-top:14px;font-size:20px;padding:16px 24px">Move a kit or equipment</button>
-      <button class="light" id="parBtn" style="margin-top:14px;font-size:20px;padding:16px 24px">Par levels</button>
+      <button class="homebtn" id="parBtn" style="background:#5b2a86;border-color:#5b2a86;min-height:130px">PAR LEVELS<small>how many each area should have</small></button>
     </div>
   </section>
 
   <section id="screenPar" class="hidden">
     <div class="card">
       <button class="light" id="parBack" style="margin-bottom:10px">&larr; MENU</button>
-      <div style="font-size:24px;font-weight:800;margin-bottom:8px">Par levels</div>
-      <select id="parLoc" style="width:100%;font-size:18px;padding:10px;margin-bottom:8px"></select>
-      <input id="parFind" type="search" placeholder="Find a supply" autocomplete="off" style="width:100%;font-size:18px;padding:10px;box-sizing:border-box;margin-bottom:8px">
-      <div id="parNote" style="font-size:14px;color:var(--muted);margin-bottom:8px"></div>
-      <div id="parMsg" style="font-size:14px;min-height:18px;margin-bottom:6px"></div>
-      <div id="parList"></div>
+      <div id="parPick">
+        <div style="font-size:26px;font-weight:800">Par levels</div>
+        <div style="font-size:16px;color:var(--muted);margin:4px 0 8px">Pick an area to see or set how many of each supply it should have.</div>
+        <div id="parAreas"></div>
+      </div>
+      <div id="parArea" class="hidden">
+        <button class="light" id="parOther" style="margin-bottom:10px">&larr; Pick another area</button>
+        <div id="parTitle" style="font-size:28px;font-weight:800;margin-bottom:8px"></div>
+        <div class="row" style="gap:8px;margin-bottom:8px"><button class="light" id="parHereOnly" style="flex:1;font-size:18px;padding:12px"></button><button class="light" id="parAll" style="flex:1;font-size:18px;padding:12px">All supplies</button></div>
+        <input id="parFind" type="search" placeholder="Find any supply" autocomplete="off" style="width:100%;font-size:20px;padding:12px;border:2px solid var(--line);border-radius:10px;margin-bottom:8px">
+        <div id="parNote" style="font-size:15px;color:var(--muted);margin-bottom:8px"></div>
+        <div id="parMsg" role="status" style="font-size:17px;font-weight:700;min-height:24px;margin-bottom:6px"></div>
+        <div id="parList"></div>
+        <div id="parCopy" style="margin-top:16px;padding:12px;border:2px solid var(--line);border-radius:12px">
+          <b>Copy par levels from another area</b>
+          <div style="font-size:15px;color:var(--muted);margin:4px 0 8px">Fills in only the supplies that have no par here yet. Numbers already set here stay the same.</div>
+          <div class="row" style="gap:8px"><select id="parFrom" style="flex:1;min-width:200px;font-size:18px;padding:10px"></select><button id="parCopyGo" style="font-size:18px;padding:12px 18px">Copy</button></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -207,6 +220,7 @@
       <ul id="invList"></ul>
       <div class="row" style="margin-top:12px">
         <button class="light" id="invHand">Count by hand</button>
+        <button class="light" id="invPar">Par levels here</button>
         <button id="invSave" style="flex:1;background:#1b7f3b;color:#fff">SAVE</button>
         <button id="invFinish" style="flex:1">Done (counts save automatically)</button>
         <button class="light" id="invClear">Start over</button>
@@ -321,19 +335,34 @@ let sb = null;
 let sheetIdx = new Map();
 let invSid = null;           // id of the count in progress: every scan re-saves the same count (no Finish needed)
 function invRows() { return [...inv.entries()].map(([n, r]) => ({ item_name: n, qty: r.qty, earliest_expiration: r.exp, expired_count: r.expired, soon_count: r.soon })); }
-function invDateRows() {
-  const out = [];
-  inv.forEach((r, n) => {
-    const d = Object.assign({}, r.dates || {}); let sum = Object.values(d).reduce((a, b) => a + b, 0);
-    if (sum < r.qty) { const k = r.exp || '_none'; d[k] = (d[k] || 0) + (r.qty - sum); sum = r.qty; }
-    if (sum > r.qty) { const ks = Object.keys(d).sort().reverse(); let over = sum - r.qty; for (const k of ks) { const t = Math.min(over, d[k]); d[k] -= t; over -= t; if (!over) break; } }
-    Object.keys(d).forEach(k => { if (d[k] > 0) out.push({ item_name: n, expiration: k === '_none' ? null : k, qty: d[k] }); });
-  });
+/* Every count row keeps its units split by expiration date: r.dates = { '2027-01-31': 4, '2027-05-31': 6 }.
+   Units with no date are qty minus the dated ones. Earliest date, expired and soon are always worked out from that split. */
+const monthEnd = v => ymd(new Date(+v.slice(0, 4), +v.slice(5, 7), 0));
+const monthTxt = v => new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+const NO_DATE = '_none';
+function invUndated(r) { return Math.max(0, r.qty - Object.values(r.dates || {}).reduce((a, b) => a + b, 0)); }
+function invFix(r) {
+  const d = {};
+  Object.entries(r.dates || {}).forEach(([k, q]) => { if (q > 0 && k !== NO_DATE) { const m = monthEnd(k); d[m] = (d[m] || 0) + q; } });
+  r.dates = d; const ks = Object.keys(d).sort(); r.exp = ks[0] || null; r.expired = 0; r.soon = 0;
+  ks.forEach(k => { const st = statusFor(k); if (st === 'expired') r.expired += d[k]; else if (st === 'expiring_30') r.soon += d[k]; });
+  return r;
+}
+function invBuckets(r) {
+  const out = Object.entries(r.dates || {}).filter(e => e[1] > 0).sort(), u = invUndated(r);
+  if (u) out.push([NO_DATE, u]);
   return out;
 }
-function invDatesText(r) {
-  const d = Object.entries(r.dates || {}).filter(e => e[1] > 0).sort();
-  return d.length ? d.map(e => esc(prettyD(e[0])) + ' &times; ' + e[1]).join(', ') : '';
+function invBump(r, key, n) {   // add or take units of ONE date; every other date is left alone
+  const have = key === NO_DATE ? invUndated(r) : ((r.dates || {})[key] || 0); n = Math.max(n, -have);
+  r.dates = r.dates || {}; if (key !== NO_DATE) r.dates[key] = have + n;
+  r.qty += n; return invFix(r);
+}
+function invMoveDate(r, from, to, n) { const q = r.qty; invBump(r, from, -n); invBump(r, to, q - r.qty); }
+function invDateRows() {
+  const out = [];
+  inv.forEach((r, n) => invBuckets(r).forEach(([k, q]) => out.push({ item_name: n, expiration: k === NO_DATE ? null : k, qty: q })));
+  return out;
 }
 function showSaved(manual) {
   const el = $('invSaved'); if (!el) return;
@@ -365,6 +394,7 @@ function invRestore() {   // pick up the count in progress after an update / rel
   if (mode !== 'inv' || !user || !selAircraft || inv.size) return;
   const d = LS.get('invDraft', null);
   if (!d || !d.sid || d.loc !== selAircraft || d.call !== user.call || !Array.isArray(d.rows) || !d.rows.length || Date.now() - d.t > INV_DRAFT_MAX_MS) return;
+  d.rows.forEach(e => { const r = e[1]; if (r.exp && r.qty && !Object.keys(r.dates || {}).length) r.dates = { [r.exp]: r.qty }; invFix(r); });
   inv = new Map(d.rows); invSid = d.sid; renderInv();
   const tm = new Date(d.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   $('invDone').textContent = 'Picked up your count at ' + selAircraft + ' from ' + tm + ' (' + inv.size + ' items). Tap Start over for a fresh count.';
@@ -396,36 +426,96 @@ let pendingRaw = null;
 let lastRaw = '';
 
 /* ---------- Screens ---------- */
-let parMap = new Map(), parLocSel = '';
-function parOptions() {
-  const o = ['<option value="ALL">Overall par (all stock combined)</option>'];
-  aircraft.slice().sort((x, y) => (x === 'SOUTH-STORE' ? -1 : 0) - (y === 'SOUTH-STORE' ? -1 : 0) || x.localeCompare(y)).forEach(t => o.push('<option value="' + esc(t) + '">' + esc(AC_NAME[t] || t) + '</option>'));
-  return o.join('');
+let parMap = new Map(), parLocSel = '', parRows = [], parView = 'here', parKeep = new Set(), parBackTo = 'Home', parTimers = {};
+const parName = t => ({ ALL:'Overall (everything combined)', NORTH:'North Medication Bag', SOUTH:'South Medication Bag', 'NORTH-STORE':'North Supply Closet', RR:'Romeo Romeo (whole aircraft)', FK:'Fox Kilo (whole aircraft)', LK:'Lima Kilo (whole aircraft)', 'RR-CABINET':'Romeo Romeo Cabinet', 'FK-CABINET':'Fox Kilo Cabinet', 'LK-CABINET':'Lima Kilo Cabinet' })[t] || AC_NAME[t] || t;
+const PAR_GROUPS = [['South bags', /^SOUTH(?!-STORE)/], ['North bags', /^NORTH(?!-STORE)/], ['Fox Kilo', /^FK/], ['Lima Kilo', /^LK/], ['Romeo Romeo', /^RR/], ['Supply closets', /-STORE$/]];
+function parAreaGroups() {
+  const left = aircraft.filter(t => t !== 'CLOSET').sort((x, y) => x.length - y.length || x.localeCompare(y)), out = [];
+  PAR_GROUPS.forEach(g => { const l = left.filter(t => g[1].test(t)); l.forEach(t => left.splice(left.indexOf(t), 1)); if (l.length) out.push([g[0], l]); });
+  if (left.length) out.push(['Other', left]);
+  return out;
 }
-async function openPar(loc) {
-  $('parLoc').innerHTML = parOptions();
-  parLocSel = loc && aircraft.indexOf(loc) >= 0 ? loc : (aircraft.indexOf('SOUTH-STORE') >= 0 ? 'SOUTH-STORE' : 'ALL');
-  $('parLoc').value = parLocSel; $('parFind').value = '';
-  show('Par'); await loadParLoc();
+async function loadParRows() {   // the database returns at most 1,000 rows at a time, so read it in pages
+  const all = [];
+  for (let at = 0; ; at += 1000) {
+    const r = await sb.from('aircraft_par').select('item_name,location,par').order('location').order('item_name').range(at, at + 999);
+    if (r.error) throw new Error(r.error.message);
+    all.push(...(r.data || [])); if (!r.data || r.data.length < 1000) return all;
+  }
 }
-async function loadParLoc() {
-  parMap = new Map();
-  if (parLocSel !== 'ALL' && sb) { try { const pr = await sb.from('aircraft_par').select('item_name,par').eq('location', parLocSel); if (!pr.error && pr.data) parMap = new Map(pr.data.map(x => [x.item_name, +x.par])); } catch (e) {} }
-  renderPar();
+function parSay(t, bad) { $('parMsg').style.color = bad ? '#b3261e' : '#1b7f3b'; $('parMsg').textContent = t || ''; }
+async function openPar(loc, from) {
+  parBackTo = from || 'Home'; parLocSel = ''; parRows = [];
+  $('parBack').innerHTML = parBackTo === 'Scan' ? '&larr; Back to the count' : '&larr; MENU';
+  show('Par'); renderParAreas('Loading...');
+  try { parRows = await loadParRows(); } catch (e) { renderParAreas('Could not load the par levels. Check the connection and try again.'); return; }
+  if (loc && (loc === 'ALL' || aircraft.indexOf(loc) >= 0)) parOpen(loc); else renderParAreas();
+}
+function renderParAreas(msg) {
+  $('parPick').classList.remove('hidden'); $('parArea').classList.add('hidden');
+  const n = t => parRows.filter(x => x.location === t).length;
+  const b = (t, sub) => '<button class="light" data-area="' + esc(t) + '" style="flex:1 1 220px;text-align:left;font-size:19px;padding:12px 14px">' + esc(parName(t)) + '<span style="display:block;font-size:15px;font-weight:500;color:var(--muted);pointer-events:none">' + sub + '</span></button>';
+  $('parAreas').innerHTML = msg ? '<div style="font-size:18px;padding:12px 0">' + esc(msg) + '</div>' :
+    parAreaGroups().map(g => '<div style="font-weight:800;margin:14px 0 6px;color:#0b3d6b">' + esc(g[0]) + '</div><div class="row" style="gap:8px">' + g[1].map(t => b(t, n(t) ? n(t) + (n(t) === 1 ? ' supply set' : ' supplies set') : 'none set yet')).join('') + '</div>').join('') +
+    '<div style="font-weight:800;margin:14px 0 6px;color:#0b3d6b">Everything together</div><div class="row">' + b('ALL', 'one number for all areas combined') + '</div>';
+}
+function parOpen(loc) {
+  parLocSel = loc; parKeep = new Set(); $('parFind').value = ''; parSay('');
+  parMap = new Map(loc === 'ALL' ? items.filter(i => i.par_level != null && i.par_level !== '').map(i => [i.name, +i.par_level]) : parRows.filter(x => x.location === loc).map(x => [x.item_name, +x.par]));
+  parView = parMap.size ? 'here' : 'all';
+  $('parPick').classList.add('hidden'); $('parArea').classList.remove('hidden'); $('parTitle').textContent = parName(loc);
+  const can = !!(user && user.canPar), src = parAreaGroups().flatMap(g => g[1]).filter(t => t !== loc && parRows.some(x => x.location === t));
+  $('parCopy').classList.toggle('hidden', !can || loc === 'ALL' || !src.length);
+  $('parFrom').innerHTML = '<option value="">Pick an area</option>' + src.map(t => '<option value="' + esc(t) + '">' + esc(parName(t)) + ' (' + parRows.filter(x => x.location === t).length + ')</option>').join('');
+  renderPar(); window.scrollTo(0, 0);
 }
 function renderPar() {
-  const q = $('parFind').value.trim().toLowerCase(), isAll = parLocSel === 'ALL', can = !!(user && user.canPar);
-  $('parNote').textContent = (isAll ? 'The overall par is for all stock combined.' : 'Items with no par of their own use the overall par, marked "overall".') + (can ? ' Type a number and tap out of the box to save.' : ' Only editors can change par levels.');
-  const rows = items.filter(i => !q || i.name.toLowerCase().indexOf(q) >= 0).sort((x, y) => (x.sub_container || '').localeCompare(y.sub_container || '') || x.name.localeCompare(y.name));
+  if (!parLocSel) return;
+  const q = $('parFind').value.trim().toLowerCase(), isAll = parLocSel === 'ALL', can = !!(user && user.canPar), here = i => parMap.has(i.name) || parKeep.has(i.name);
+  $('parHereOnly').textContent = 'Set here (' + parMap.size + ')';
+  $('parHereOnly').classList.toggle('light', parView !== 'here' || !!q); $('parAll').classList.toggle('light', parView !== 'all' || !!q);
+  $('parNote').textContent = (can ? 'Tap + or \u2212, or type a number. It saves by itself. Clear the box to remove a par.' : 'You can look, but only editors can change par levels.') + (isAll ? '' : ' If a supply has no par here, the scan screen uses its overall number.');
+  const rows = items.filter(i => q ? i.name.toLowerCase().indexOf(q) >= 0 : parView === 'all' || here(i)).sort((x, y) => (x.sub_container || '').localeCompare(y.sub_container || '') || x.name.localeCompare(y.name));
   let sec = null;
   $('parList').innerHTML = rows.map(i => {
-    const own = isAll ? (i.par_level != null && i.par_level !== '' ? +i.par_level : null) : (parMap.has(i.name) ? parMap.get(i.name) : null);
-    const inh = !isAll && own == null && i.par_level != null && i.par_level !== '' ? +i.par_level : null;
-    const shown = own != null ? own : inh;
-    const head = (i.sub_container || '') !== sec ? (sec = (i.sub_container || ''), '<div style="font-weight:800;margin:12px 0 4px;color:var(--navy,#0b3d6b)">' + esc(sec || 'Other') + '</div>') : '';
-    return head + '<div data-n="' + esc(i.name) + '" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #e3e8ee"><span style="flex:1">' + esc(i.name) + (inh != null ? ' <small style="color:var(--muted)">overall</small>' : '') + '</span>' +
-      (can ? '<input class="parBox" type="number" inputmode="numeric" min="0" value="' + (shown == null ? '' : shown) + '" style="width:80px;font-size:18px;padding:6px;text-align:right">' : '<b>' + (shown == null ? '' : shown) + '</b>') + '</div>';
-  }).join('') || '<div style="color:var(--muted)">No supplies match.</div>';
+    const v = parMap.has(i.name) ? parMap.get(i.name) : null, ov = !isAll && v == null && i.par_level != null && i.par_level !== '' ? +i.par_level : null;
+    const head = (i.sub_container || '') !== sec ? (sec = (i.sub_container || ''), '<div style="font-weight:800;margin:14px 0 4px;color:#0b3d6b">' + esc(sec || 'Other') + '</div>') : '';
+    return head + '<div data-n="' + esc(i.name) + '" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)"><span style="flex:1;min-width:0;font-size:18px">' + esc(i.name) + (v == null ? '<small style="display:block;color:var(--muted)">not set here' + (ov != null ? ', overall is ' + ov : '') + '</small>' : '') + '</span>' +
+      (can ? '<button class="light" data-step="-1" aria-label="One less" style="padding:8px 18px;font-size:24px;min-height:52px">&minus;</button><input class="parBox" aria-label="Par" type="number" inputmode="numeric" min="0" max="9999" value="' + (v == null ? '' : v) + '" style="width:78px;font-size:24px;font-weight:700;padding:8px 4px;text-align:center;border:2px solid var(--line);border-radius:10px"><button class="light" data-step="1" aria-label="One more" style="padding:8px 18px;font-size:24px;min-height:52px">+</button>' : '<b style="font-size:22px">' + (v == null ? '' : v) + '</b>') + '</div>';
+  }).join('') || '<div style="color:var(--muted);padding:12px 0">' + (q ? 'No supplies match.' : 'Nothing set here yet. Tap All supplies to add some.') + '</div>';
+}
+function parKeepLocal(loc, name, v) {   // keep every copy on this device in step with what was saved
+  if (loc === 'ALL') { const it = items.find(i => i.name === name); if (it) { it.par_level = v; LS.set('items', items); } }
+  else { parRows = parRows.filter(x => !(x.location === loc && x.item_name === name)); if (v != null) parRows.push({ item_name: name, location: loc, par: v }); }
+  if (loc === selAircraft) { if (v == null) acPar.delete(name); else acPar.set(name, v); }
+  if (loc === parLocSel) { if (v == null) parMap.delete(name); else parMap.set(name, v); }
+}
+async function parSave(loc, name, v, call) {
+  let err = null;
+  try { const r = await sb.rpc('set_par_scan', { p_call: call, p_item: name, p_loc: loc === 'ALL' ? null : loc, p_par: v }); err = r.error ? r.error.message : null; } catch (e) { err = e.message || String(e); }
+  if (!err) parKeepLocal(loc, name, v);
+  return err;
+}
+function parChange(row, v) {   // wait until the tapping stops, then save the last number
+  const n = row.dataset.n, loc = parLocSel, call = user.call, inp = row.querySelector('.parBox'), k = loc + '|' + n;
+  inp.style.borderColor = '#e0a800'; parKeep.add(n); clearTimeout(parTimers[k]);
+  parTimers[k] = setTimeout(async () => {
+    const err = await parSave(loc, n, v, call); if (parLocSel !== loc) return;
+    inp.style.borderColor = err ? '#c0392b' : '#2e9d4f'; $('parHereOnly').textContent = 'Set here (' + parMap.size + ')';
+    const sm = row.querySelector('small'); if (!err && sm && v != null) sm.remove();
+    parSay(err ? 'NOT saved: ' + n + '. ' + err : 'Saved. ' + n + ': ' + (v == null ? 'par removed' : v), !!err);
+  }, 600);
+}
+async function parCopyFrom() {
+  const from = $('parFrom').value, to = parLocSel, call = user.call; if (!from || !to) { parSay('Pick the area to copy from first.', true); return; }
+  const list = parRows.filter(x => x.location === from && !parMap.has(x.item_name));
+  if (!list.length) { parSay('Nothing to copy. Everything set in ' + parName(from) + ' is already set here.'); return; }
+  if (!window.confirm('Copy ' + list.length + ' par levels\n\nfrom: ' + parName(from) + '\nto: ' + parName(to) + '\n\nNumbers already set here will not change.')) return;
+  $('parCopyGo').disabled = true; let done = 0, err = null;
+  for (const x of list) { resetIdle(); err = await parSave(to, x.item_name, +x.par, call); if (err) break; done++; parSay('Copying ' + done + ' of ' + list.length + '...'); }
+  $('parCopyGo').disabled = false; if (parLocSel !== to) return;
+  parView = 'here'; renderPar(); parSay(err ? 'Copied ' + done + ' of ' + list.length + ', then stopped: ' + err + ' Tap Copy again to finish.' : 'Copied ' + done + ' par levels from ' + parName(from) + '.', !!err);
+  try { $('parMsg').scrollIntoView({ block: 'center' }); } catch (e) {}
 }
 function show(name) {
   ['Config', 'SignIn', 'Home', 'Scan', 'Par'].forEach(n => $('screen' + n).classList.toggle('hidden', n !== name));
@@ -444,7 +534,7 @@ function status() {
     '<span>' + (online ? '<span class="pill ok">Online</span>' : '<span class="pill warn">Offline: scans are saved on this device</span>') + '</span>' +
     '<span>' + (pend ? '<span class="pill warn">' + pend + ' waiting to upload</span> ' : '') +
     (rej ? '<span class="pill bad">' + rej + ' rejected</span>' : '') + '</span>' +
-    '<span>' + items.length + ' items loaded &middot; version 2026-12-19 saved dates c<a href="batches.html">batches</a> &middot; <a href="#" id="reloadLink">reload</a> &middot; <a href="#" id="resetLink">change connection</a></span>' +
+    '<span>' + items.length + ' items loaded &middot; version 2026-12-24 area pars &middot; <a href="batches.html">batches</a> &middot; <a href="#" id="reloadLink">reload</a> &middot; <a href="#" id="resetLink">change connection</a></span>' +
     (loadErr ? '<div style="flex-basis:100%;color:var(--bad)">' + esc(loadErr) + '</div>' : '');
   const rl = $('reloadLink'); if (rl) rl.onclick = e => { e.preventDefault(); loadData(); };
   const rs = $('resetLink'); if (rs) rs.onclick = e => { e.preventDefault(); try { localStorage.removeItem('cfg'); } catch (x) {} location.reload(); };
@@ -622,7 +712,7 @@ async function doSignIn(codeRaw) {
 }
 
 function signOut() {
-  user = null; batchDate = null; lastBoxExp = {}; selAircraft = null; mode = 'on'; $('mission').value = ''; renderAircraft(); renderMode();
+  user = null; batchDate = null; lastBoxExp = {}; invNow = {}; invLast = null; selAircraft = null; mode = 'on'; $('mission').value = ''; renderAircraft(); renderMode();
   clearTimeout(idleTimer); show('SignIn');
 }
 
@@ -644,6 +734,8 @@ function statusFor(exp) {
 }
 
 let boxPrompt = null, lastBoxExp = {}, batchDate = null;
+let invNow = {};        // count mode: the date you last picked for each item in this count (used for barcodes with no date inside)
+let invLast = null;     // count mode: { name, key } of the unit just scanned, so a date fix touches that one unit only
 function renderBatch() {
   const ae = $('askEvery'); if (ae) { ae.checked = !!LS.get('askDates', true); ae.onchange = () => LS.set('askDates', ae.checked); }
   const show = (mode === 'on' || mode === 'inv') && !!user;
@@ -682,10 +774,12 @@ async function onScan(rawIn, boxExp) {
   if (!item) { openLearn(raw); return; }
   boxPrompt = null;
   let usedSaved = false;
+  if (mode === 'inv' && savedReady && !p.expiry && !boxExp) await Promise.race([savedReady, new Promise(r => setTimeout(r, 2500))]);
+  if (!p.expiry && !boxExp && mode === 'inv') boxExp = batchDate || invNow[item.name] || undefined;     // a date picked during this count beats the saved one
   if (!p.expiry && !boxExp && mode === 'inv' && savedDates.has(item.name)) {      // this bag/section was counted before: reuse its saved dates, no asking
     const a = savedDates.get(item.name), have = (inv.get(item.name) || { qty: 0 }).qty; let cum = 0, pick = a[a.length - 1].d;
     for (const x of a) { cum += x.q; if (have < cum) { pick = x.d; break; } }
-    boxExp = pick; usedSaved = true;
+    boxExp = pick; usedSaved = a.file ? 'file' : true;
   }
   if (!p.expiry && !boxExp && batchDate && (mode === 'on' || mode === 'inv')) boxExp = batchDate;
   const askEvery = !!LS.get('askDates', true);
@@ -756,6 +850,16 @@ function ask2ndDate() {
     '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="secExp" style="font-size:24px"><input id="secQty" type="number" inputmode="numeric" min="1" max="500" placeholder="How many" style="width:130px;font-size:24px">' +
     '<button id="secOk">ADD THESE</button><button class="light" id="secNo">Cancel</button></div>';
 }
+function askInvDate(item, o) {   // count mode. o.one: fix the unit just scanned; o.from: fix every unit on that one date line; o.add: add units with another date
+  boxPrompt = { item, inv: true, o };
+  const r = inv.get(item.name) || { qty: 0, dates: {} }, n = o.one ? 1 : o.from === NO_DATE ? invUndated(r) : (r.dates[o.from] || 0);
+  const b = $('banner'); b.className = 'unknown';
+  b.innerHTML = '<div class="flag">' + (o.add ? 'ANOTHER EXPIRATION DATE' : 'WHAT DATE IS PRINTED?') + '</div><div class="name">' + esc(item.name) + '</div>' +
+    '<div class="meta" style="margin:6px 0">' + (o.add ? 'Pick the date and how many have it. The dates already counted stay as they are.' : o.one ? 'Changes only the one you just scanned.' : 'Changes ' + (o.from === NO_DATE ? 'the ' + n + ' with no date' : 'the ' + n + ' listed under ' + esc(monthTxt(o.from))) + '. Other dates stay as they are.') + '</div>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="boxExp" style="font-size:24px">' +
+    (o.add ? '<input id="boxQty" type="number" inputmode="numeric" min="1" max="500" placeholder="How many" style="width:130px;font-size:24px">' : '') +
+    '<button id="boxOk">' + (o.add ? 'ADD THESE' : 'USE THIS DATE') + '</button><button class="light" id="boxNo">Cancel</button></div>';
+}
 function askBoxExpiry(raw, item, redo) {
   boxPrompt = { raw, item, redo: redo || null };
   const last = lastBoxExp[item.name] || (item.earliest_expiration ? String(item.earliest_expiration).slice(0, 10) : '');
@@ -824,16 +928,16 @@ function openChgPick() {
 }
 function changeItemTo(name) {
   const it = items.find(i => i.name === name); if (!it || !lastRaw) { closeLearn(); return; }
-  const raw = lastRaw, old = lastItem, lead = scans.find(x => x.id === lastScanId), box = lead && lead.boxDate ? lead.boxDate : null, wasInv = mode === 'inv';
+  const raw = lastRaw, old = lastItem, lead = scans.find(x => x.id === lastScanId), box = lead && lead.boxDate ? lead.boxDate : null, wasInv = mode === 'inv'; let invKey = null;
   closeLearn();
   if (it.name === (old && old.name)) { itemOk = true; return; }
   if (wasInv) {
-    const r = inv.get(old.name), pp = parseGS1(raw), st0 = statusFor(pp.expiry || null);
-    if (r) { r.qty--; if (st0 === 'expired' && r.expired > 0) r.expired--; else if (st0 === 'expiring_30' && r.soon > 0) r.soon--; if (r.qty <= 0) inv.delete(old.name); }
+    const r = inv.get(old.name), k = invLast && invLast.name === old.name ? invLast.key : null; if (r && k && k !== NO_DATE) invKey = k;
+    if (r) { invBump(r, k || (invBuckets(r)[0] || [NO_DATE])[0], -1); if (r.qty <= 0) inv.delete(old.name); }
     renderInv();
   } else if (lead) grpMembers(lastScanId).slice().reverse().forEach(x => delScan1(x.name, x.id));
   forceItem = it;
-  onScan(raw, box).then(() => offerRelink(raw, old, it));
+  onScan(raw, wasInv ? invKey : box).then(() => offerRelink(raw, old, it));
 }
 async function offerRelink(raw, old, it) {
   if (!old || !it || old.name === it.name || !user) return;
@@ -863,14 +967,14 @@ function showBanner(item, st, expiry, lot, askExpiry, action) {
     '<div class="flag">' + flag + '</div>' +
     '<div class="name">' + esc(item.name) + '</div>' + checkRow(item) +
     (selAircraft ? '<div class="goesto"><span>' + dir + '</span> ' + esc(selAircraft) + '</div>' : '') +
-    (expiry ? '<div class="exp">Expires ' + esc(expiry) + (sNote ? ' <small style="font-size:15px;font-weight:700">(saved date for this bag)</small>' : '') + '</div>' : '') +
+    (expiry ? '<div class="exp">Expires ' + esc(expiry) + (sNote ? (sNote === 'file' ? '<div style="font-size:20px;font-weight:800;color:#8a5a00">Date on file. Check it against the label.</div>' : ' <small style="font-size:15px;font-weight:700">(date from your last count here)</small>') : '') + '</div>' : '') +
     runningTotal(item) +
     parBar(item.name) +
     ((action === 'checkout' || action === 'returned') && closet.has(item.name) ? '<div style="font-size:22px;font-weight:800;margin-top:8px">' + closet.get(item.name) + ' left in the closet</div>' : '') + picker +
     qtyRow() + dateRow() +
     wrongRow() +
-    (mode === 'inv' && lastItem && inv.get(lastItem.name) && inv.get(lastItem.name).exp ? '<div style="margin-top:10px;font-size:18px">Exp date: <b>' + esc(prettyD(inv.get(lastItem.name).exp)) + '</b> <button class="light" id="chgDateInv" style="margin-left:8px">Wrong date? Change</button></div>' : '') +
-    (st === 'unknown' && ((lastScanId && (mode === 'on' || mode === 'off')) || (mode === 'inv' && lastItem)) ? '<div style="margin-top:12px"><button id="addExp" style="font-size:20px;padding:14px 20px">Add expiration date</button></div>' : '') +
+    invDateChips(item) +
+    (st === 'unknown' && (lastScanId && (mode === 'on' || mode === 'off')) ? '<div style="margin-top:12px"><button id="addExp" style="font-size:20px;padding:14px 20px">Add expiration date</button></div>' : '') +
     '<div class="meta">' + esc(item.sub_container || '') + (lot ? ' &middot; lot ' + esc(lot) : '') + '</div>' +
     (lastRaw ? '<div class="meta" style="margin-top:6px;font-size:12px;word-break:break-all">scan: ' + esc(lastRaw) + '</div>' : '') +
     (askExpiry ? '<div style="margin-top:12px"><label>Enter the expiration date once and it will be remembered for this item:</label>' +
@@ -878,11 +982,27 @@ function showBanner(item, st, expiry, lot, askExpiry, action) {
 }
 
 /* ---------- Inventory ---------- */
+function invDateChips(item) {   // one button per date of this item; tapping one moves ONLY the unit just scanned
+  if (mode !== 'inv' || !invLast || invLast.name !== item.name) return '';
+  const r = inv.get(item.name); if (!r) return '';
+  const ks = new Set([...Object.keys(r.dates), ...(savedDates.get(item.name) || []).map(x => monthEnd(x.d))]);
+  return '<div style="margin-top:12px;font-size:16px">This one: <b>' + (invLast.key === NO_DATE ? 'no date yet' : esc(monthTxt(invLast.key))) + '</b>. Different date on it? Tap the right one. The others keep their dates.</div>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">' + [...ks].sort().map(k => '<button class="' + (k === invLast.key ? '' : 'light') + '" data-invd="' + k + '" style="font-size:20px;padding:12px 16px">' + esc(monthTxt(k)) + ' &times; ' + (r.dates[k] || 0) + '</button>').join('') +
+    '<button class="light" id="invNewDate" style="font-size:20px;padding:12px 16px">+ New date</button></div>';
+}
+function invPickDate(item, to) {   // the unit just scanned really carries this date
+  const r = inv.get(item.name); if (!r || !invLast || invLast.name !== item.name) return;
+  invMoveDate(r, invLast.key, to, 1); invLast.key = to; invNow[item.name] = to; invShelfDate(item);
+  renderInv(); showBanner(item, statusFor(to), to, null, false, null); beep('ok');
+}
+function invShelfDate(item, was) {   // the item's own date is only the earliest one on hand
+  const r = inv.get(item.name), cur = item.earliest_expiration ? String(item.earliest_expiration).slice(0, 10) : null;
+  if (!r || !r.exp || r.exp === cur || (cur && r.exp > cur && !(was && monthEnd(cur) === was))) return;
+  item.earliest_expiration = r.exp; LS.set('items', items); enqueueOp('set_item_expiration', { p_item: item.name, p_date: r.exp });
+}
 function invAdd(item, expiry, lot, st, raw) {
   const r = inv.get(item.name) || { qty: 0, exp: null, expired: 0, soon: 0 };
-  r.qty++; if (expiry && (!r.exp || expiry < r.exp)) r.exp = expiry;
-  r.dates = r.dates || {}; if (expiry) r.dates[expiry] = (r.dates[expiry] || 0) + 1;
-  if (st === 'expired') r.expired++; else if (st === 'expiring_30') r.soon++;
+  const key = expiry ? monthEnd(expiry) : NO_DATE; invBump(r, key, 1); invLast = { name: item.name, key };
   inv.delete(item.name); inv.set(item.name, r);
   lastItem = item; lastRaw = raw || ''; renderInv(); showBanner(item, st, expiry, lot, false, null);
   $('invDone').textContent = '';
@@ -900,12 +1020,15 @@ function renderInv() {
   $('invList').innerHTML = rows.map(([n, r]) => {
     const it = items.find(i => i.name === n) || {};
     const pe = parEff(n, it), low = pe != null && r.qty < pe;
-    return '<li data-n="' + esc(n) + '"><div class="nm">' + esc(n) + '<small>' + (user && user.canPar ? 'Par level <input class="parIn" type="number" inputmode="numeric" min="0" value="' + (pe == null ? '' : pe) + '" style="width:64px;font-size:16px;padding:3px 4px;text-align:right"> ' : (pe != null ? 'par ' + esc(pe) : '')) +
-      (r.exp ? ' &middot; earliest exp ' + esc(r.exp) : '') + (invDatesText(r) ? '<br>By date: ' + invDatesText(r) : '') + (r.expired ? ' &middot; <span class="low">' + r.expired + ' expired</span>' : '') +
+    return '<li data-n="' + esc(n) + '" style="flex-wrap:wrap"><div class="nm">' + esc(n) + '<small>' + (user && user.canPar ? 'Par level <input class="parIn" type="number" inputmode="numeric" min="0" value="' + (pe == null ? '' : pe) + '" style="width:64px;font-size:16px;padding:3px 4px;text-align:right"> ' : (pe != null ? 'par ' + esc(pe) : '')) +
+      (r.expired ? ' &middot; <span class="low">' + r.expired + ' expired</span>' : '') +
       (r.soon ? ' &middot; ' + r.soon + ' within 30 days' : '') + (low ? ' &middot; <span class="low">below par</span>' : '') + (onboardLoc && onboardLoc === selAircraft ? ' &middot; system expects ' + (onboard.get(n) || 0) + (acPar.has(n) ? ' of ' + acPar.get(n) : '') : '') + '</small></div>' +
-      '<button class="light" data-a="date" style="font-size:16px;padding:8px 10px;white-space:nowrap">' + (r.exp ? 'Exp ' + esc(prettyD(r.exp)) + ' &#9998;' : '+ Exp date') + '</button>' +
-      '<button class="light stp" data-a="-">&minus;</button><input class="qty" type="number" inputmode="numeric" min="0" value="' + r.qty + '"><button class="light stp" data-a="+">+</button><button class="light del" data-a="rm" title="Remove item">&#10005;</button></li>';
-  }).join('') || ('<li style="color:var(--muted)">Scan items, or tap Count by hand. This is a fresh count: it starts empty and shows what you scan now.</li><li><button class="light" id="parHere" style="font-size:18px;padding:12px 16px">Par levels for ' + esc(AC_NAME[selAircraft] || selAircraft || 'this location') + '</button></li>' + expectedList());
+      '<b style="font-size:22px;white-space:nowrap">Total ' + r.qty + '</b><button class="light del" data-a="rm" title="Remove item">&#10005;</button>' +
+      '<div style="flex-basis:100%">' + (invBuckets(r).length ? invBuckets(r) : [[NO_DATE, 0]]).map(([k, q]) => { const st = k === NO_DATE ? '' : statusFor(k);
+        return '<div class="dl" data-k="' + k + '" style="display:flex;gap:8px;align-items:center;margin-top:6px"><button class="light" data-a="date" style="flex:1;text-align:left;font-size:17px;padding:8px 10px' + (st === 'expired' ? ';color:var(--bad)' : '') + '">' + (k === NO_DATE ? '+ Set date' : (st === 'expired' ? 'EXPIRED ' : 'Exp ') + esc(monthTxt(k)) + ' &#9998;') + '</button>' +
+          '<button class="light stp" data-a="-">&minus;</button><input class="qty" type="number" inputmode="numeric" min="0" value="' + q + '"><button class="light stp" data-a="+">+</button></div>'; }).join('') +
+      '<button class="light" data-a="adddate" style="margin-top:6px;font-size:15px;padding:8px 10px">+ Another date</button></div></li>';
+  }).join('') || ('<li style="color:var(--muted)">Scan items, or tap Count by hand. This is a fresh count: it starts empty and shows what you scan now.</li>' + expectedList());
 }
 function expectedList() {
   if (!(onboardLoc && onboardLoc === selAircraft)) return '';
@@ -921,7 +1044,7 @@ function invHand(name) {
   if (!inv.has(name)) inv.set(name, { qty: 0, exp: null, expired: 0, soon: 0 });
   closeLearn(); renderInv();
   const li = [...document.querySelectorAll('#invList li')].find(l => l.dataset.n === name);
-  if (li) { const i = li.querySelector('input'); i.focus(); i.select(); }
+  if (li) { const i = li.querySelector('input.qty'); i.focus(); i.select(); }
 }
 function invFinish() {
   if (!inv.size) { $('invDone').textContent = 'Nothing counted yet.'; return; }
@@ -930,7 +1053,7 @@ function invFinish() {
   invAutosave();
   const low = rows.filter(r => { const it = items.find(i => i.name === r.item_name) || {}; return it.par_level != null && it.par_level !== '' && r.qty < +it.par_level; });
   $('invDone').innerHTML = '<b>Saved: ' + selAircraft + ', ' + rows.length + ' items.</b>' + (low.length ? '<br>Below par: ' + low.map(r => esc(r.item_name)).join(', ') : '<br>Nothing below par.');
-  invDraftClear(); invSid = null; inv = new Map(); renderInv(); $('banner').className = 'hidden'; beep('ok');
+  invDraftClear(); invSid = null; inv = new Map(); invNow = {}; invLast = null; renderInv(); $('banner').className = 'hidden'; beep('ok');
   $('scanInput').focus(); try { $('scanInput').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
 }
 
@@ -953,14 +1076,22 @@ function renderMode() {
   setBasketTitle();
 }
 
-let savedDates = new Map();   // item -> [{d:'YYYY-MM-DD', q:n}] from the last saved count of this bag/section
-async function fetchSavedDates(loc) {
+let savedDates = new Map();   // item -> [{d:'YYYY-MM-DD', q:n}] from the last saved count of this area, or (list.file) from the records loaded for this area
+let savedReady = null;        // the lookup in progress, so a fast first scan waits for it instead of asking for a date
+function fetchSavedDates(loc) { const p = loadSavedDates(loc).finally(() => { if (savedReady === p) savedReady = null; }); savedReady = p; return p; }
+async function loadSavedDates(loc) {
   savedDates = new Map(); if (!loc || loc === 'CLOSET') return;
-  const key = 'savedDates:' + String(loc).toUpperCase();
-  const build = rows => { const m = new Map(); (rows || []).forEach(x => { if (!x.expiration) return; const a = m.get(x.item_name) || []; a.push({ d: String(x.expiration).slice(0, 10), q: +x.qty || 1 }); m.set(x.item_name, a); }); m.forEach(a => a.sort((x, y) => x.d < y.d ? -1 : 1)); return m; };
-  const cached = LS.get(key, null); if (cached) savedDates = build(cached);
+  const key = 'savedDates2:' + String(loc).toUpperCase();
+  const build = (rows, file) => { const m = new Map(); (rows || []).forEach(x => { if (!x.expiration) return; const a = m.get(x.item_name) || []; a.push({ d: String(x.expiration).slice(0, 10), q: Math.max(1, +x.qty || 1) }); if (file) a.file = true; m.set(x.item_name, a); }); m.forEach(a => a.sort((x, y) => x.d < y.d ? -1 : 1)); return m; };
+  const join = c => { const m = build(c.file, true); build(c.saved).forEach((v, k) => m.set(k, v)); return m; };   // a real count always beats the loaded records
+  const cached = LS.get(key, null) || { saved: [], file: [] }; savedDates = join(cached);
   if (!sb) return;
-  try { const r = await sb.rpc('saved_dates', { p_loc: loc }); if (!r.error && r.data && selAircraft === loc) { savedDates = build(r.data); LS.set(key, r.data); } } catch (e) {}
+  const [a, b] = await Promise.all([
+    Promise.resolve(sb.rpc('saved_dates', { p_loc: loc })).catch(() => null),
+    Promise.resolve(sb.from('batches').select('item_name,expiration,qty').eq('location', loc).eq('status', 'active').not('expiration', 'is', null).limit(1000)).catch(() => null)]);
+  if (selAircraft !== loc) return;
+  const c = { saved: a && !a.error && a.data ? a.data : cached.saved, file: b && !b.error && b.data ? b.data : cached.file };
+  savedDates = join(c); LS.set(key, c);
 }
 async function fetchOnboard(loc) {
   fetchSavedDates(loc);
@@ -1360,20 +1491,16 @@ function init() {
   $('batchEnd').onclick = () => { endBatch(); $('scanInput').focus(); };
   $('batchChg').onclick = () => { $('batchIn').value = batchDate || ''; batchDate = null; renderBatch(); try { $('batchIn').showPicker(); } catch (e) { $('batchIn').focus(); } };
   $('parBtn').onclick = () => { resetIdle(); openPar(); };
-  $('invList').addEventListener('click', e => { if (e.target.id === 'parHere') { resetIdle(); openPar(selAircraft && selAircraft !== 'CLOSET' ? selAircraft : 'SOUTH-STORE'); } });
-  $('parBack').onclick = () => { resetIdle(); show('Home'); };
-  $('parLoc').onchange = () => { resetIdle(); parLocSel = $('parLoc').value; loadParLoc(); };
+  $('invPar').onclick = () => { resetIdle(); openPar(selAircraft === 'CLOSET' ? 'ALL' : selAircraft, 'Scan'); };
+  $('parBack').onclick = () => { resetIdle(); show(parBackTo); if (parBackTo === 'Scan' && mode === 'inv') renderInv(); };
+  $('parOther').onclick = () => { resetIdle(); parLocSel = ''; renderParAreas(); window.scrollTo(0, 0); };
+  $('parAreas').onclick = e => { const b = e.target.closest('button[data-area]'); if (b) { resetIdle(); parOpen(b.dataset.area); } };
+  $('parHereOnly').onclick = () => { resetIdle(); $('parFind').value = ''; parView = 'here'; renderPar(); };
+  $('parAll').onclick = () => { resetIdle(); $('parFind').value = ''; parView = 'all'; renderPar(); };
   $('parFind').oninput = () => renderPar();
-  $('parList').onchange = async e => {
-    const inp = e.target; if (!inp.classList || !inp.classList.contains('parBox')) return;
-    resetIdle();
-    const n = inp.closest('[data-n]').dataset.n, v = inp.value.trim() === '' ? null : Math.max(0, Math.floor(+inp.value)), isAll = parLocSel === 'ALL';
-    inp.style.outline = '2px solid #e0a800';
-    const r = await sb.rpc('set_par_scan', { p_call: user.call, p_item: n, p_loc: isAll ? null : parLocSel, p_par: v });
-    if (r.error) { inp.style.outline = '2px solid #c0392b'; $('parMsg').style.color = '#b3261e'; $('parMsg').textContent = 'Not saved: ' + r.error.message; return; }
-    if (isAll) { const it = items.find(i => i.name === n); if (it) { it.par_level = v; LS.set('items', items); } } else if (v == null) parMap.delete(n); else parMap.set(n, v);
-    inp.style.outline = '2px solid #2e9d4f'; $('parMsg').style.color = '#1b7f3b'; $('parMsg').textContent = 'Saved ' + n + ': par ' + (v == null ? 'cleared' : v) + '.';
-  };
+  $('parCopyGo').onclick = () => { resetIdle(); parCopyFrom(); };
+  $('parList').onclick = e => { const b = e.target.closest('button[data-step]'); if (!b) return; resetIdle(); const row = b.closest('[data-n]'), inp = row.querySelector('.parBox'); inp.value = Math.max(0, (Math.floor(+inp.value) || 0) + +b.dataset.step); parChange(row, +inp.value); };
+  $('parList').onchange = e => { const inp = e.target; if (!inp.classList || !inp.classList.contains('parBox')) return; resetIdle(); const v = inp.value.trim() === '' ? null : Math.min(9999, Math.max(0, Math.floor(+inp.value) || 0)); inp.value = v == null ? '' : v; parChange(inp.closest('[data-n]'), v); };
   $('modeRow').onclick = e => { const m = e.target.dataset && e.target.dataset.m; if (m) { mode = m; if (m === 'kit') { kitFrom = null; selAircraft = null; } kit = null; swap = null; basket = new Map(); scans = []; if (m !== 'inv') { inv = new Map(); invSid = null; } renderMode(); renderBasket(); $('banner').className = 'hidden'; invRestore(); resetIdle(); $('scanInput').focus(); } };
   $('acRow').onclick = e => { const bt = e.target.closest && e.target.closest('button'); if (bt && bt.dataset.open) { baseView = bt.dataset.open; renderAircraft(); resetIdle(); return; } if (bt && bt.dataset.back) { baseView = null; renderAircraft(); resetIdle(); return; } const t = bt && bt.dataset.t; if (t && mode === 'kit') { kitFrom = t; selAircraft = null; kitSel.clear(); if (kit) { kit = null; } if (swap) { swap = null; } renderAircraft(); renderKit(); resetIdle(); $('scanInput').focus(); return; }
     if (t) { if (t !== selAircraft && mode !== 'inv' && mode !== 'kit') { basket = new Map(); scans = []; $('banner').className = 'hidden'; } selAircraft = t; setBasketTitle(); renderBasket(); fetchOnboard(t).then(() => { if (mode === 'inv') renderInv(); }); renderAircraft(); renderKit(); invRestore(); resetIdle(); $('scanInput').focus(); } };
@@ -1396,12 +1523,18 @@ function init() {
   };
   $('invFinish').onclick = () => { resetIdle(); invFinish(); };
   $('invSave').onclick = () => { resetIdle(); invSaveNow(); };
-  $('invClear').onclick = () => { invDraftClear(); inv = new Map(); renderInv(); invSid = null; $('invDone').textContent = ''; };
+  $('invClear').onclick = () => { invDraftClear(); inv = new Map(); invNow = {}; invLast = null; renderInv(); invSid = null; $('invDone').textContent = ''; };
   $('invList').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const n = b.closest('li').dataset.n, r = inv.get(n); if (!r) return;
     if (b.dataset.a === 'rm') { inv.delete(n); resetIdle(); renderInv(); return; }
-    if (b.dataset.a === 'date') { resetIdle(); const it = items.find(i => i.name === n); if (!it) return; lastItem = it; lastRaw = ''; askBoxExpiry('', it, null); boxPrompt.inv = true; boxPrompt.change = true; try { $('banner').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e2) {} return; }
-    r.qty = Math.max(0, r.qty + (b.dataset.a === '+' ? 1 : -1)); resetIdle(); renderInv();
+    const dl = b.closest('.dl'), k = dl ? dl.dataset.k : null;
+    if (b.dataset.a === 'date' || b.dataset.a === 'adddate') {
+      resetIdle(); const it = items.find(i => i.name === n); if (!it) return; lastItem = it; lastRaw = '';
+      askInvDate(it, b.dataset.a === 'date' ? { from: k } : { add: true });
+      try { $('banner').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e2) {} return;
+    }
+    if (b.dataset.a !== '+' && b.dataset.a !== '-') return;
+    invBump(r, k, b.dataset.a === '+' ? 1 : -1); invLast = null; resetIdle(); renderInv();
   };
   $('basket').onclick = e => { const b = e.target.closest('button'); if (b) { resetIdle(); const li = b.closest('li'); delScan(li.dataset.n, li.dataset.id); } };
   $('basket').onchange = e => { const sel = e.target.closest('select.rsel'); if (sel) { resetIdle(); setReason(sel.value, sel.closest('li').dataset.id); } };
@@ -1415,23 +1548,24 @@ function init() {
       if (loc) { if (v == null) acPar.delete(n); else acPar.set(n, v); } else { const it = items.find(i => i.name === n); if (it) { it.par_level = v; LS.set('items', items); } }
       resetIdle(); renderInv(); return;
     }
-    const n = e.target.closest('li').dataset.n, r = inv.get(n); if (!r) return; r.qty = Math.max(0, parseInt(e.target.value, 10) || 0); resetIdle(); renderInv(); };
+    const n = e.target.closest('li').dataset.n, r = inv.get(n); if (!r) return; const k = e.target.closest('.dl').dataset.k, have = k === NO_DATE ? invUndated(r) : (r.dates[k] || 0); invBump(r, k, Math.max(0, parseInt(e.target.value, 10) || 0) - have); invLast = null; resetIdle(); renderInv(); };
   $('banner').onclick = async e => {
     if (boxPrompt && (e.target.id === 'boxOk' || e.target.id === 'boxSame' || e.target.id === 'boxNo')) {
       const bp = boxPrompt; boxPrompt = null;
       if (e.target.id === 'boxNo') { $('banner').className = 'hidden'; $('scanInput').focus(); return; }
       let ym = $('boxExp').value;
       if (!/^\d{4}-\d{2}(-\d{2})?$/.test(ym)) { boxPrompt = bp; $('scanErr').textContent = 'Pick the date printed on the item (month, day and year).'; return; }
-      lastBoxExp[bp.item.name] = ym;
-      if (bp.inv) {                                    // inventory: just record the date on the count row and the item
-        const full = fullEnd(ym), r = inv.get(bp.item.name);
-        if (r && (bp.change || !r.exp || full < r.exp)) r.exp = full;
-        if (r && (bp.change || !r.dates || !Object.keys(r.dates).length)) r.dates = { [full]: r.qty };
-        if (bp.change || !bp.item.earliest_expiration || full < String(bp.item.earliest_expiration).slice(0, 10)) { bp.item.earliest_expiration = full; LS.set('items', items); enqueueOp('set_item_expiration', { p_item: bp.item.name, p_date: full }); }
-        const st2 = statusFor(full);
-        if (r) { if (bp.change) { r.expired = st2 === 'expired' ? r.qty : 0; r.soon = st2 === 'expiring_30' ? r.qty : 0; } else if (st2 === 'expired') r.expired++; else if (st2 === 'expiring_30') r.soon++; }
-        renderInv(); showBanner(bp.item, st2, full, null, false, null); $('scanInput').focus(); return;
+      if (bp.inv) {                                    // count mode: only the units asked about change date
+        const full = monthEnd(ym), r = inv.get(bp.item.name), o = bp.o; if (!r) { $('banner').className = 'hidden'; return; }
+        if (o.one) { invPickDate(bp.item, full); $('scanInput').focus(); return; }
+        if (o.add) {
+          const q = Math.round(+$('boxQty').value);
+          if (!(q >= 1 && q <= 500)) { boxPrompt = bp; $('scanErr').textContent = 'Enter how many have this date (1 to 500).'; return; }
+          invBump(r, full, q); invShelfDate(bp.item);
+        } else { invMoveDate(r, o.from, full, o.from === NO_DATE ? invUndated(r) : (r.dates[o.from] || 0)); invShelfDate(bp.item, o.from); }
+        $('scanErr').textContent = ''; invNow[bp.item.name] = full; invLast = null; renderInv(); showBanner(bp.item, statusFor(full), full, null, false, null); $('scanInput').focus(); return;
       }
+      if (mode === 'inv') invNow[bp.item.name] = ym; else lastBoxExp[bp.item.name] = ym;
       if (mode === 'on' && (!bp.item.earliest_expiration || fullEnd(ym) < String(bp.item.earliest_expiration).slice(0, 10))) {   // shelf date follows the earliest batch
         const full = fullEnd(ym);
         bp.item.earliest_expiration = full; LS.set('items', items); enqueueOp('set_item_expiration', { p_item: bp.item.name, p_date: full });
@@ -1472,8 +1606,8 @@ function init() {
       onScan(sp.raw, ym).then(() => { if (n > 1) addQty(n); }); $('scanInput').focus(); return;
     }
     const qb = e.target.closest && e.target.closest('button[data-q]'); if (qb) { addQty(qb.dataset.q); return; }
-    if (e.target.id === 'chgDateInv') { if (lastItem) { askBoxExpiry(lastRaw, lastItem, null); boxPrompt.inv = true; boxPrompt.change = true; } return; }
-    if (e.target.id === 'addExp' && mode === 'inv') { if (lastItem) { askBoxExpiry(lastRaw, lastItem, null); boxPrompt.inv = true; } return; }
+    if (e.target.id === 'invNewDate') { if (lastItem) askInvDate(lastItem, { one: true }); return; }
+    const ib = e.target.closest && e.target.closest('button[data-invd]'); if (ib) { if (lastItem) invPickDate(lastItem, ib.dataset.invd); $('scanInput').focus(); return; }
     if (e.target.id === 'addExp') { const lead = scans.find(x => x.id === lastScanId); if (lead) askBoxExpiry(lead.raw, lead.item, lead.id); return; }
     if (e.target.id === 'chgDate') { const lead = scans.find(x => x.id === lastScanId); if (lead) askBoxExpiry(lead.raw, lead.item, lead.id); return; }
     if (e.target.id === 'qtySet') { addQty($('qtyIn').value); return; }
@@ -1492,7 +1626,7 @@ function init() {
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button'); if (!b || !user) return;
     if (!b.closest('#banner, #invList, #invFinish') && b.id !== 'invFinish') return;
-    if (/^(chgDate|secDate|secOk|secNo|boxOk|boxSame|boxNo)$/.test(b.id) && (secPrompt || boxPrompt)) return;
+    if (/^(chgDate|invNewDate|secDate|secOk|secNo|boxOk|boxSame|boxNo)$/.test(b.id) && (secPrompt || boxPrompt)) return;
     setTimeout(() => { if (!secPrompt && !boxPrompt && $('modal').classList.contains('hidden')) $('scanInput').focus(); }, 50);
   });
   $('invList').addEventListener('change', () => setTimeout(() => $('scanInput').focus(), 50));
