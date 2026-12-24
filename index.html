@@ -43,6 +43,9 @@
   .ac.base.store.bg-trauma { background:linear-gradient(135deg,#d63a6a,#ff7a59); }
   .ac.base.store.bg-straps { background:linear-gradient(135deg,#e0a526,#ffcf5a); }
   .ac.base.store[class*=bg-] { text-shadow:0 2px 5px rgba(0,0,0,.55); }
+  .ac.base.store[class*=bg-] { display:flex; align-items:center; justify-content:flex-start; text-align:left; padding:8px 18px; min-height:104px; }
+  .plate { display:inline-flex; align-items:center; justify-content:center; flex:none; width:132px; height:96px; margin-right:18px; background:#fff; border-radius:12px; vertical-align:middle; pointer-events:none; }
+  .plate img { max-width:120px; max-height:88px; }
   .ac.base.store.on { border-color:#ffd54a; }
   .ac.base.north.on, .ac.base.south.on { border-color:#ffd54a; }
   .ac.pic { background:linear-gradient(rgba(20,32,43,.62),rgba(20,32,43,.62)), url(trauma-star.jpg) center/cover; color:#fff; min-height:110px; font-size:40px; letter-spacing:.05em; text-shadow:0 2px 6px rgba(0,0,0,.8); border:4px solid transparent; }
@@ -534,7 +537,7 @@ function status() {
     '<span>' + (online ? '<span class="pill ok">Online</span>' : '<span class="pill warn">Offline: scans are saved on this device</span>') + '</span>' +
     '<span>' + (pend ? '<span class="pill warn">' + pend + ' waiting to upload</span> ' : '') +
     (rej ? '<span class="pill bad">' + rej + ' rejected</span>' : '') + '</span>' +
-    '<span>' + items.length + ' items loaded &middot; version 2026-12-24 area pars &middot; <a href="batches.html">batches</a> &middot; <a href="#" id="reloadLink">reload</a> &middot; <a href="#" id="resetLink">change connection</a></span>' +
+    '<span>' + items.length + ' items loaded &middot; version 2026-12-24 bag pictures &middot; <a href="batches.html">batches</a> &middot; <a href="#" id="reloadLink">reload</a> &middot; <a href="#" id="resetLink">change connection</a></span>' +
     (loadErr ? '<div style="flex-basis:100%;color:var(--bad)">' + esc(loadErr) + '</div>' : '');
   const rl = $('reloadLink'); if (rl) rl.onclick = e => { e.preventDefault(); loadData(); };
   const rs = $('resetLink'); if (rs) rs.onclick = e => { e.preventDefault(); try { localStorage.removeItem('cfg'); } catch (x) {} location.reload(); };
@@ -580,7 +583,9 @@ const baseOf = t => Object.keys(baseAsg).filter(b => baseAsg[b] === t).map(b => 
 const TS_NAME = { RR:'Trauma Star 1', FK:'Trauma Star 2', LK:'Trauma Star 3' };
 let svcOut = LS.get('svcOut', {});   // aircraft that are out of service
 
-const BAGIMG = t => { const b = t.indexOf('SOUTH') === 0 ? 'south' : 'north', x = (t.split('-')[1] || '').toLowerCase(); return b + '-' + ({ '': 'medication', airway: 'airway', icu: 'icu', handtevy: 'handtevy', trauma: 'trauma', straps: 'straps' }[x] || 'medication') + '.png?v=d'; };
+const BAGPIC = { '': 'bag-medication.png', AIRWAY: 'bag-airway.png', ICU: 'bag-ift.png', TRAUMA: 'bag-trauma.png' };   // same picture for North and South; the label says which base
+const BAGIMG = t => { const b = t.indexOf('SOUTH') === 0 ? 'south' : 'north', x = t.split('-')[1] || ''; return x === 'STORE' ? (b === 'south' ? 'closet-south.png' : 'north-closet.png') : BAGPIC[x] || b + '-' + x.toLowerCase() + '.png?v=d'; };
+const bagPlate = t => '<span class="plate"><img src="' + BAGIMG(t) + '" alt=""></span>';
 const SUBLOC_ICON = { STORE:'&#128451;', AIRWAY:'&#129786;', ICU:'&#128137;', HANDTEVY:'&#128118;', TRAUMA:'&#129657;', DRAWER1:'&#128452;', DRAWER2:'&#128452;', DRAWER3:'&#128452;' };
 let baseView = null;   // which base's bags screen is open (NORTH / SOUTH), or null
 function renderAircraft() {
@@ -594,14 +599,14 @@ function renderAircraft() {
     const sub = isSub(t);
     const cls = sub ? ' base store bg-' + ({ '': 'medication', AIRWAY: 'airway', ICU: 'icu', HANDTEVY: 'handtevy', TRAUMA: 'trauma', STRAPS: 'straps' }[t.split('-')[1] || ''] || 'medication') : (t !== 'CLOSET' && BASES.indexOf(t) < 0 ? ' pic' : ' base' + (t === 'NORTH' ? ' north' : t === 'SOUTH' ? ' south' : ''));
     const inner = BASES.indexOf(t) >= 0 ? '<img src="' + (t === 'SOUTH' ? 'south-medication.png?v=d' : 'north-medication.png?v=d') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + esc(t)
-      : sub ? (/^(NORTH|SOUTH)-/.test(t) && !/-STORE$/.test(t) ? '<img src="' + BAGIMG(t) + '" alt="" style="height:84px;vertical-align:middle;margin-right:12px;pointer-events:none">' : '<span style="font-size:44px;vertical-align:middle;margin-right:10px;pointer-events:none">' + (SUBLOC_ICON[t.split('-')[1]] || '') + '</span>') + esc(AC_NAME[t] || t)
+      : sub ? (/^(NORTH|SOUTH)-/.test(t) ? bagPlate(t) : '<span style="font-size:44px;vertical-align:middle;margin-right:10px;pointer-events:none">' + (SUBLOC_ICON[t.split('-')[1]] || '') + '</span>') + esc(AC_NAME[t] || t)
       : (t === 'CLOSET' ? esc(t) : esc(t) + (TS_NAME[t] ? '<span style="font-size:20px;font-weight:700;margin-left:14px;pointer-events:none">' + TS_NAME[t] + '</span>' : '') + (baseOf(t) ? '<span class="basechip">' + baseOf(t) + '</span>' : '') + '<span class="svc ' + (svcOut[t] ? 'oos' : 'ok') + '">' + (svcOut[t] ? 'OUT OF SERVICE' : 'IN SERVICE') + '</span>');
     return '<button class="ac' + cls + (t === cur ? ' on' : '') + '" data-t="' + esc(t) + '" style="flex:none">' + inner + '</button>';
   };
   const entry = b => '<button class="ac base ' + b.toLowerCase() + (cur && (cur === b || cur.indexOf(b + '-') === 0) ? ' on' : '') + '" data-open="' + b + '" style="flex:1"><img src="' + (b === 'SOUTH' ? 'south-medication.png?v=d' : 'north-medication.png?v=d') + '" alt="" style="height:130px;vertical-align:middle;margin-right:14px;pointer-events:none">' + b + '</button>';
   const flat = h => h.replace(/style="flex:none"/g, 'style="flex:1"');
   if (mode !== 'kit' && baseView) {
-    const bagBtn = t => t === baseView ? '<button class="ac base store bg-medication' + (t === cur ? ' on' : '') + '" data-t="' + t + '" style="flex:none"><img src="' + BAGIMG(t) + '" alt="" style="height:84px;vertical-align:middle;margin-right:12px;pointer-events:none">Medication bag</button>' : btn(t);
+    const bagBtn = t => t === baseView ? '<button class="ac base store bg-medication' + (t === cur ? ' on' : '') + '" data-t="' + t + '" style="flex:none">' + bagPlate(t) + (t === 'SOUTH' ? 'South' : 'North') + ' Medication Bag</button>' : btn(t);
     $('acRow').innerHTML = '<button class="light" data-back="1" style="flex-basis:100%;font-size:26px;padding:18px">&larr; Back to Aircraft / North / South</button>' +
       '<div style="flex-basis:100%;font-size:30px;font-weight:800;margin:6px 0">' + baseView + ' bags</div>' +
       '<div style="flex-basis:100%;display:flex;flex-direction:column;gap:8px">' + locs.filter(t => t === baseView || t.indexOf(baseView + '-') === 0).map(bagBtn).join('') + '</div>';
@@ -611,7 +616,7 @@ function renderAircraft() {
     const drawerRow = t => aircraft.filter(x => x.indexOf(t + '-DRAWER') === 0).sort().map(x => '<button class="ac base store' + (x === cur ? ' on' : '') + '" data-t="' + esc(x) + '" style="flex:1;min-height:80px;font-size:22px"><span style="font-size:34px;vertical-align:middle;margin-right:8px;pointer-events:none">&#128452;</span>Drawer ' + x.slice(-1) + '</button>').join('');
     $('acRow').innerHTML = flat(locs.filter(t => tails.indexOf(t) >= 0).map(t => btn(t) + (mode === 'inv' ? '<div style="flex-basis:100%;display:flex;gap:8px">' + drawerRow(t) + '</div>' : '')).join('')) +
       '<div style="flex-basis:100%;display:flex;gap:10px">' + BASES.filter(b => locs.indexOf(b) >= 0).map(entry).join('') + '</div>' +
-      '<div style="flex-basis:100%;display:flex;gap:10px">' + [['NORTH-STORE', 'north-closet.png', 'North Supply Closet'], ['SOUTH-STORE', 'south-closet.png', 'Trauma Star Supply Closet']].filter(c => aircraft.indexOf(c[0]) >= 0).map(c => '<button class="ac base store' + (cur === c[0] ? ' on' : '') + '" data-t="' + c[0] + '" style="flex:1;flex-direction:column;padding:10px"><img src="' + c[1] + '" alt="" style="height:150px;pointer-events:none"><span style="display:block;margin-top:6px;pointer-events:none">' + c[2] + '</span></button>').join('') + '</div>' +
+      '<div style="flex-basis:100%;display:flex;gap:10px">' + [['NORTH-STORE', 'north-closet.png', 'North Supply Closet'], ['SOUTH-STORE', 'closet-south.png', 'Trauma Star Supply Closet']].filter(c => aircraft.indexOf(c[0]) >= 0).map(c => '<button class="ac base store' + (cur === c[0] ? ' on' : '') + '" data-t="' + c[0] + '" style="flex:1;flex-direction:column;padding:10px"><img src="' + c[1] + '" alt="" style="height:150px;pointer-events:none"><span style="display:block;margin-top:6px;pointer-events:none">' + c[2] + '</span></button>').join('') + '</div>' +
       flat(locs.filter(t => t === 'CLOSET').map(btn).join(''));
     return;
   }
