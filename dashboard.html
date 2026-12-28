@@ -65,7 +65,7 @@
 </style>
 </head>
 <body>
-<header><img class="logo" src="fire-engine.png" alt="Fire engine"><img class="logo" src="fire-rescue.png" alt="Fire rescue"><h1>Trauma Star Supply Dashboard <span style="font-size:11px;font-weight:600;opacity:.7">v Dec 14 10:30</span></h1><img class="logo tslogo" src="trauma-star.jpg" alt="Trauma Star"><span id="who"></span><button class="ghost hidden" id="out">Sign out</button></header>
+<header><img class="logo" src="fire-engine.png" alt="Fire engine"><img class="logo" src="fire-rescue.png" alt="Fire rescue"><h1>Trauma Star Supply Dashboard <span style="font-size:11px;font-weight:600;opacity:.7">v Dec 28 icons</span></h1><img class="logo tslogo" src="trauma-star.jpg" alt="Trauma Star"><span id="who"></span><button class="ghost hidden" id="out">Sign out</button></header>
 <main>
 
 <section id="vCfg" class="card hidden">
@@ -281,12 +281,16 @@ function contTable(title, loc, rawTitle) {
   }
   return '<details class="contBox" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px"><summary style="cursor:pointer;font-weight:800;font-size:17px">' + (rawTitle ? title : esc(title)) + badge + '</summary><div style="margin-top:8px">' + body + '</div></details>';
 }
+/* same pictures as the scanner app: photos of the bags and closets, mascot badge for a bag with no photo */
+const LOCPIC = { '': 'bag-medication.png', AIRWAY: 'bag-airway.png', ICU: 'bag-ift.png', TRAUMA: 'bag-trauma.png' };
+function locImg(l) { const m = /^(NORTH|SOUTH)(?:-(.+))?$/.exec(l || ''); if (!m) return ''; const x = m[2] || ''; return x === 'STORE' ? (m[1] === 'SOUTH' ? 'closet-south.png' : 'north-closet.png') : LOCPIC[x] || (/^(HANDTEVY|STRAPS)$/.test(x) ? m[1].toLowerCase() + '-' + x.toLowerCase() + '.png' : ''); }
+function locPic(l, h) { const u = locImg(l); return u ? '<img src="' + u + '" alt="" style="height:' + h + 'px;max-width:' + Math.round(h * 1.4) + 'px;object-fit:contain;vertical-align:middle;margin-right:8px">' : ''; }
 const BAG_ICON = { '': '&#129520;', '-AIRWAY': '&#129786;', '-ICU': '&#128137;', '-HANDTEVY': '&#128118;', '-TRAUMA': '&#129657;' };
 function contAircraft(t) {
   const asg = BASEASG.find(b => b.aircraft === t), base = asg ? asg.base : null;
   let h = '<div style="margin-top:18px;padding-top:6px;border-top:3px solid var(--line)"><div style="font-size:26px;font-weight:900">' + (base ? '<img src="' + base.toLowerCase() + '-medication.png" alt="" style="height:52px;vertical-align:middle;margin-right:8px"><span style="background:#ffd54a;color:#14202b;padding:2px 12px;border-radius:8px;margin-right:10px">' + base + '</span>' : '') + esc(SVC_NAME[t] || t) + '</div>';
   for (let n = 1; n <= 3; n++) h += contTable('&#128452; Drawer ' + n + ['', ' (upper)', ' (middle)', ' (lower)'][n], t + '-DRAWER' + n, true);
-  if (base) [['', 'Medication bag'], ['-AIRWAY', 'Red bag'], ['-ICU', 'IFT bag'], ['-HANDTEVY', 'Pedi bag'], ['-TRAUMA', 'Trauma bag'], ['-STRAPS', 'Balloon pump straps']].forEach(x => { if (x[0] !== '-TRAUMA' || COUNTS.some(c => c.location === base + x[0]) || BATCHES.some(c => c.location === base + x[0])) h += contTable('<img src="' + base.toLowerCase() + '-' + ({ '': 'medication', '-AIRWAY': 'airway', '-ICU': 'icu', '-HANDTEVY': 'handtevy', '-TRAUMA': 'trauma', '-STRAPS': 'straps' }[x[0]]) + '.png" alt="" style="height:48px;vertical-align:middle;margin-right:8px">' + x[1], base + x[0], true); });
+  if (base) [['', 'Medication bag'], ['-AIRWAY', 'Red bag'], ['-ICU', 'IFT bag'], ['-HANDTEVY', 'Pedi bag'], ['-TRAUMA', 'Trauma bag'], ['-STRAPS', 'Balloon pump straps']].forEach(x => { if (x[0] !== '-TRAUMA' || COUNTS.some(c => c.location === base + x[0]) || BATCHES.some(c => c.location === base + x[0])) h += contTable(locPic(base + x[0], 52) + x[1], base + x[0], true); });
   else h += '<div class="muted" style="margin-top:8px">No base assigned, so no bags to show.</div>';
   return h + '</div>';
 }
@@ -549,10 +553,10 @@ function renderBags() {
   const sel = $('bagSel'), cur = sel.value;
   const locs = [...new Set(BATCHES.map(b => b.location).concat(COUNTS.map(c => c.location), 'SOUTH-STORE'))].filter(l => !/-STORE$/.test(l) || l === 'SOUTH-STORE').sort();
   sel.innerHTML = '<option value="">All locations</option>' + locs.map(l => '<option value="' + esc(l) + '">' + esc(bagLabel(l)) + '</option>').join(''); sel.value = cur;
-  const BG = [['', 'medication'], ['-AIRWAY', 'airway'], ['-ICU', 'icu'], ['-HANDTEVY', 'handtevy'], ['-TRAUMA', 'trauma'], ['-STRAPS', 'straps']];
+  const BG = [['', 'medication'], ['-AIRWAY', 'airway'], ['-ICU', 'icu'], ['-HANDTEVY', 'handtevy'], ['-TRAUMA', 'trauma'], ['-STRAPS', 'straps'], ['-STORE', 'closet']];
   const ib = (val, img, title, big, base) => { const on = base ? BASEF === base && !cur : val === '' ? !cur && !BASEF : cur === val; return '<button type="button" class="icb" data-loc="' + esc(val) + '" title="' + esc(title) + '" aria-label="' + esc(title) + '" style="padding:3px;border-radius:10px;border:3px solid ' + (on ? '#0b3d6b' : 'transparent') + ';background:' + (on ? '#dbe9f6' : 'transparent') + ';cursor:pointer"><img src="' + img + '" alt="" style="height:' + (big ? 64 : 52) + 'px;display:block"></button>'; };
   $('bagIcons').innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' + ib('', 'trauma-star.jpg', 'All locations', true) + ['SOUTH', 'NORTH'].map(b => ib('', b.toLowerCase() + '-icon.png', b + ' base', true, b).replace('data-loc=""', 'data-base="' + b + '"')).join('') + '</div>' +
-    ['SOUTH', 'NORTH'].map(b => '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px"><span style="font-weight:800;font-size:13px;width:52px">' + b + '</span>' + BG.filter(g => locs.indexOf(b + g[0]) >= 0).map(g => ib(b + g[0], b.toLowerCase() + '-' + g[1] + '.png', bagLabel(b + g[0]))).join('') + '</div>').join('');
+    ['SOUTH', 'NORTH'].map(b => '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px"><span style="font-weight:800;font-size:13px;width:52px">' + b + '</span>' + BG.filter(g => locs.indexOf(b + g[0]) >= 0).map(g => ib(b + g[0], locImg(b + g[0]), bagLabel(b + g[0]))).join('') + '</div>').join('');
   const all = BATCHES, rows = cur ? all.filter(b => b.location === cur) : BASEF ? all.filter(b => b.location === BASEF || b.location.indexOf(BASEF + '-') === 0) : all;
   const vials = r => r.reduce((a, b) => a + b.qty, 0);
   const cnt = k => vials(rows.filter(b => bstat(b.expiration)[1] === k));
@@ -591,7 +595,7 @@ function render() {
       note = '<div class="muted" style="font-size:13px;margin-bottom:6px">Counted ' + new Date(cnt.at).toLocaleDateString([], { month:'short', day:'numeric' }) + ', plus scans since</div>';
     } else r.forEach(x => net.set(x.item_name, (net.get(x.item_name) || 0) + (x.action === 'checkout' ? 1 : -1)));
     const board = [...net.entries()].filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]);
-    return '<div class="card"><h2>' + (t === 'NORTH' || t === 'SOUTH' || /^(NORTH|SOUTH)-/.test(t) ? '' : '<img class="acimg" src="trauma-star.jpg" alt="">') + esc(t) + (t === 'NORTH' || t === 'SOUTH' ? ' medication bag' : /-STORE$/.test(t) ? ' (supply storage)' : /^(NORTH|SOUTH)-/.test(t) ? ' bag' : '') + '</h2><div class="tiles">' +
+    return '<div class="card"><h2>' + (t === 'NORTH' || t === 'SOUTH' || /^(NORTH|SOUTH)-/.test(t) ? locPic(t, 56) : '<img class="acimg" src="trauma-star.jpg" alt="">') + esc(t) + (t === 'NORTH' || t === 'SOUTH' ? ' medication bag' : /-STORE$/.test(t) ? ' (supply storage)' : /^(NORTH|SOUTH)-/.test(t) ? ' bag' : '') + '</h2><div class="tiles">' +
       '<div class="tile on"><b>' + on + '</b><span>Added</span></div>' +
       '<div class="tile used"><b>' + used + '</b><span>Used</span></div>' +
       '<div class="tile swap"><b>' + swap + '</b><span>Expired</span></div>' +
